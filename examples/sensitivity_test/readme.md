@@ -240,6 +240,37 @@ interpolated amplitude, as after a sharp Heaviside projection, can make
 the over-integrated value negative even though every nodal value is
 positive; the last number gives that negative contribution.
 
+## Production-weighted cases
+
+Three more cases in `high/` are copies of `f-111.case` (production mesh,
+filter r = 0.015625, RAMP 500/8) with the objective weights of the
+production run, scalar mixing 11.3503685776 and viscous dissipation
+0.9369508196, and a different Brinkman-dissipation weight. They differ
+from `f-111.case` only in these weights and, where stated, in
+`max_iterations` and `max_runtime`.
+
+- `f-prod.case`: a production-weighted run (Brinkman-dissipation weight
+  12.5216571753, one iteration) from the same code as the split runs
+  `f-111`, `f-100`, `f-010` and `f-001`. Check the scan against it with
+
+  ```bash
+  python3 weight_scan.py f-111 f-100 f-010 f-001 \
+      --factors 0.082548:1.103194 --check f-prod
+  ```
+
+- `f-prod-b01.case` and `f-prod-b001.case`: the Brinkman-dissipation
+  weight times 0.1 (1.25216571753) and times 0.01 (0.125216571753), eight
+  iterations, `max_runtime` of three days. The weight scan predicts that
+  these reweightings free part of the fluid. Run several iterations to
+  see whether the design moves and the mixing improves. Check each
+  against the scan in the same way, with `--factors 0.082548:0.1103194`
+  and `--factors 0.082548:0.01103194` respectively, for example
+
+  ```bash
+  python3 weight_scan.py f-111 f-100 f-010 f-001 \
+      --factors 0.082548:0.1103194 --check f-prod-b01
+  ```
+
 ## Run time and memory
 
 Measured on a 256x64x64 mesh of order 3 (67 million local nodes, single
