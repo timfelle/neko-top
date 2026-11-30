@@ -260,11 +260,13 @@ from `f-111.case` only in these weights and, where stated, in
 
 - `f-prod-b01.case` and `f-prod-b001.case`: the Brinkman-dissipation
   weight times 0.1 (1.25216571753) and times 0.01 (0.125216571753), eight
-  iterations, `max_runtime` of three days. The weight scan predicts that
-  these reweightings free part of the fluid. Run several iterations to
-  see whether the design moves and the mixing improves. Check each
-  against the scan in the same way, with `--factors 0.082548:0.1103194`
-  and `--factors 0.082548:0.01103194` respectively, for example
+  iterations, `max_runtime` of two days, the 48-hour job limit (the
+  optimizer stops at an iteration boundary when the next iteration would
+  not fit). The weight scan predicts that these reweightings free part of
+  the fluid. Run several iterations to see whether the design moves and
+  the mixing improves. Check each against the scan in the same way, with
+  `--factors 0.082548:0.1103194` and `--factors 0.082548:0.01103194`
+  respectively, for example
 
   ```bash
   python3 weight_scan.py f-111 f-100 f-010 f-001 \
