@@ -300,11 +300,11 @@ contains
              call neko_log%warning('steady: fluid frozen at t = ' // &
                   real_str(time%t) // ' with the scalar not converged ' // &
                   '(residual ' // real_str(real(normed_diff_scalar(1), dp)) &
-                  // ' > tol ' // real_str(this%tol) // '). The scalar ' // &
-                  'is not frozen and keeps evolving, so any scalar ' // &
-                  'objective is evaluated on a scalar that is not steady. ' &
-                  // 'Set "scalar_coupled": true to freeze the fluid only ' &
-                  // 'once the scalar has converged too.')
+                  // ' > tol ' // real_str(real(this%tol, dp)) // '). ' // &
+                  'The scalar is not frozen and keeps evolving, so any ' // &
+                  'scalar objective is evaluated on a scalar that is not ' // &
+                  'steady. Set "scalar_coupled": true to freeze the ' // &
+                  'fluid only once the scalar has converged too.')
              this%check_scalar_at_end = .true.
           end if
        end if
@@ -347,14 +347,15 @@ contains
        call neko_log%message('steady: run ending, scalar converged since ' &
             // 'the fluid was frozen (t = ' // real_str(time%t) // &
             ', residual ' // real_str(real(residual, dp)) // ' <= tol ' // &
-            real_str(this%tol) // ').')
+            real_str(real(this%tol, dp)) // ').')
     else
        call neko_log%warning('steady: run ending, scalar still not ' // &
             'converged at the last check (t = ' // real_str(time%t) // &
             ', residual ' // real_str(real(residual, dp)) // ' > tol ' // &
-            real_str(this%tol) // '). Any scalar objective is evaluated ' // &
-            'on a scalar that is not steady. Set "scalar_coupled": true, ' // &
-            'with an end_time long enough for the scalar to converge.')
+            real_str(real(this%tol, dp)) // '). Any scalar objective is ' // &
+            'evaluated on a scalar that is not steady. Set ' // &
+            '"scalar_coupled": true, with an end_time long enough for ' // &
+            'the scalar to converge.')
     end if
   end subroutine steady_simcomp_follow_scalar
 
