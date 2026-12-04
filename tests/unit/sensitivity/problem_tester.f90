@@ -9,6 +9,7 @@ program problem_tester
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default
   use json_utils_ext, only: json_read_file
+  use solver_tolerance_floor, only: solver_tolerance_floor_apply
   use utils, only: neko_error
   use neko_top, only: neko_top_register_types
   use mask_ops, only: mask_exterior_const
@@ -71,6 +72,7 @@ program problem_tester
 
   ! Read the parameters file
   parameters = json_read_file(trim(parameter_file))
+  call solver_tolerance_floor_apply(parameters)
   call json_get(parameters, 'optimization.design', design_parameters)
   call json_get_or_default(parameters, 'optimization.fd_test_tolerance', &
        tolerance, 1e-5_rp)

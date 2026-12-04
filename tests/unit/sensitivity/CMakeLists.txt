@@ -66,6 +66,7 @@ add_dependencies(sensitivity_test_prepare sensitivity_prepare_script)
 # Build the single driver executable
 add_executable(problem_tester_sensitivity_bin EXCLUDE_FROM_ALL
     ${SHARED_TEST_SOURCES}/sensitivity.f90
+    ${SHARED_TEST_SOURCES}/solver_tolerance_floor.f90
     ${SENSITIVITY_DRIVER}
 )
 target_link_libraries(problem_tester_sensitivity_bin

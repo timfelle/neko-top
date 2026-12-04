@@ -18,6 +18,7 @@ program steady_tester
   use json_module, only: json_file
   use json_utils, only: json_get
   use json_utils_ext, only: json_read_file
+  use solver_tolerance_floor, only: solver_tolerance_floor_apply
   use utils, only: neko_error
   use neko_top, only: neko_top_register_types
 
@@ -50,6 +51,7 @@ program steady_tester
   call get_command_argument(1, parameter_file)
 
   parameters = json_read_file(trim(parameter_file))
+  call solver_tolerance_floor_apply(parameters)
   call json_get(parameters, 'optimization.design', design_parameters)
 
   ! -------------------------------------------------------------------------- !
