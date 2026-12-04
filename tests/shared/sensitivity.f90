@@ -21,7 +21,7 @@ module sensitivity
   use design, only: design_t
   use utils, only: neko_error
   use num_types, only: rp
-  use math, only: abscmp, NEKO_EPS, glsum
+  use math, only: NEKO_EPS, glsum
   use vector, only: vector_t
   use neko_config, only: NEKO_BCKND_DEVICE
   use problem, only : problem_t
@@ -164,8 +164,12 @@ contains
        call sim%write(ip)
        call sim%reset()
 
+       ! Divide by the perturbation whenever it is non-zero. A small
+       ! objective difference is still a difference quotient; comparing it
+       ! with an absolute epsilon would leave it undivided in single
+       ! precision.
        fd_estimate = perturbed_constraint - constraint
-       if (.not. abscmp(fd_estimate, 0.0_rp)) then
+       if (perturb .ne. 0.0_rp) then
           fd_estimate = fd_estimate / perturb
        end if
 
