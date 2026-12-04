@@ -203,7 +203,8 @@ contains
     ! sensitivity at the smallest perturbation. fd_error is built from globally
     ! reduced quantities and is therefore identical on every rank, so this
     ! branch is collective and safe under MPI.
-    if (abs(floor_error) .gt. tolerance) then
+    ! Written as a negated `.le.` so that a NaN error fails the check.
+    if (.not. (abs(floor_error) .le. tolerance)) then
        call neko_error('Finite difference estimate does not match ' // &
             'sensitivity')
     end if
