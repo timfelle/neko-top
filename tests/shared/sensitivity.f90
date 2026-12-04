@@ -146,6 +146,12 @@ contains
        end if
        ! ensure all ranks have the same perturb
        perturb = glsum(work_arr, 1)
+       ! A zero perturbation means no rank perturbed the design: the
+       ! difference quotient would compare zero with zero and pass. The sum is
+       ! global, so every rank takes this branch together.
+       if (perturb .eq. 0.0_rp) then
+          call neko_error('No rank perturbed the design variable')
+       end if
 
        if (NEKO_BCKND_DEVICE .eq. 1) then
           call device_memcpy(design_perturbed%x, design_perturbed%x_d, &
@@ -164,14 +170,11 @@ contains
        call sim%write(ip)
        call sim%reset()
 
-       ! Divide by the perturbation whenever it is non-zero. A small
-       ! objective difference is still a difference quotient; comparing it
-       ! with an absolute epsilon would leave it undivided in single
-       ! precision.
-       fd_estimate = perturbed_constraint - constraint
-       if (perturb .ne. 0.0_rp) then
-          fd_estimate = fd_estimate / perturb
-       end if
+       ! The perturbation is non-zero (checked above), so always divide. A
+       ! small objective difference is still a difference quotient;
+       ! comparing it with an absolute epsilon would leave it undivided in
+       ! single precision.
+       fd_estimate = (perturbed_constraint - constraint) / perturb
 
        fd_error = relative_error(fd_estimate, target_sensitivity_i)
 

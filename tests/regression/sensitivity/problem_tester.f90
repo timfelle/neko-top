@@ -50,7 +50,7 @@ program problem_tester
   integer :: i_max
   integer :: i_local
   real(kind=rp) :: local_abs_max, global_abs_max
-  integer :: owner_arr(1)
+  integer :: owner_arr(1), owner
 
   ! True => testing an objective, F => testing a constraint
   logical :: is_objective
@@ -145,7 +145,14 @@ program problem_tester
   else
      owner_arr(1) = -1
   end if
-  if (glimax(owner_arr, 1) .eq. pe_rank) then
+  ! No owner means no rank matched the global maximum (e.g. a NaN
+  ! sensitivity makes it NaN); the finite-difference check would then
+  ! perturb nothing and compare zero with zero.
+  owner = glimax(owner_arr, 1)
+  if (owner .lt. 0) then
+     call neko_error('No rank owns the largest sensitivity')
+  end if
+  if (owner .eq. pe_rank) then
      i_max = i_local
   else
      i_max = -1 ! to indicate that this proc doesn't participate
