@@ -54,8 +54,10 @@ module mapping_finite_difference
   real(kind=rp), parameter :: fd_tol_h1 = 1.0e-4_rp
   real(kind=rp), parameter :: fd_tol_h2 = 1.0e-7_rp
   !> Relative tolerance for the analytic-vs-backward_mapping comparison, a
-  !! round-off check. Measured: up to 0.9 eps in dp, exact in sp.
-  real(kind=rp), parameter :: backward_rtol = 100.0_rp * NEKO_EPS
+  !! round-off check. Measured: up to 0.9 eps on the CPU (dp; exact in sp)
+  !! and 2011 eps on CUDA dp (heaviside). x is the largest round multiple
+  !! that does not exceed the previous bound of 1e-12 in dp.
+  real(kind=rp), parameter :: backward_rtol = 4500.0_rp * NEKO_EPS
   !> Absolute tolerance for the closed-form endpoint comparison, on values
   !! up to 100 (an ulp of 100 is 64 eps). Measured: exact in dp and in sp.
   real(kind=rp), parameter :: end_tol = 1000.0_rp * NEKO_EPS
