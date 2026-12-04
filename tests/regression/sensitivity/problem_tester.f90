@@ -19,7 +19,7 @@ program problem_tester
   use num_types, only: rp
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use math, only: abscmp, copy, glmax
+  use math, only: abscmp, copy, glmax, glimax
   use comm, only: pe_rank
   use sensitivity, only: compute_sensitivity
   use user, only: user_setup
@@ -50,7 +50,7 @@ program problem_tester
   integer :: i_max
   integer :: i_local
   real(kind=rp) :: local_abs_max, global_abs_max
-  real(kind=rp) :: key_local, key_global, key_arr(1)
+  integer :: owner_arr(1)
 
   ! True => testing an objective, F => testing a constraint
   logical :: is_objective
@@ -136,17 +136,16 @@ program problem_tester
   local_abs_max = abs(sensitivities%x(i_local))
   global_abs_max = glmax(abs(sensitivities%x), sensitivities%size()) ! DEVICE?
 
-  ! rank-based tie-breaker: only those within eps of the global max get key=1
+  ! Rank-based tie-breaker: of the ranks holding the global maximum, the
+  ! highest rank owns the perturbed entry. The reduction is on the integer
+  ! rank, since a real-valued encoding of the rank does not resolve in single
+  ! precision and would let several ranks perturb at once.
   if (abscmp(local_abs_max, global_abs_max)) then
-     key_local = 1.0_rp + 1.0e-12_rp*real(pe_rank, rp)
+     owner_arr(1) = pe_rank
   else
-     key_local = 0.0_rp
+     owner_arr(1) = -1
   end if
-
-  ! reduce the key to pick a single owner
-  key_arr(1) = key_local
-  key_global = glmax(key_arr, 1)
-  if (abscmp(key_local, key_global)) then
+  if (glimax(owner_arr, 1) .eq. pe_rank) then
      i_max = i_local
   else
      i_max = -1 ! to indicate that this proc doesn't participate
