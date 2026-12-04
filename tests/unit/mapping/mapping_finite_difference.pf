@@ -42,6 +42,7 @@ module mapping_finite_difference
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: device_init, device_finalize, device_memcpy, &
        HOST_TO_DEVICE, DEVICE_TO_HOST
+  use math, only: NEKO_EPS
   use field_math, only: field_cfill
   use logger, only: neko_log
   implicit none
@@ -52,10 +53,12 @@ module mapping_finite_difference
   !> Relative tolerances for the two central-difference step sizes.
   real(kind=rp), parameter :: fd_tol_h1 = 1.0e-4_rp
   real(kind=rp), parameter :: fd_tol_h2 = 1.0e-7_rp
-  !> Relative tolerance for the analytic-vs-backward_mapping comparison.
-  real(kind=rp), parameter :: backward_rtol = 1.0e-12_rp
-  !> Absolute tolerance for the closed-form endpoint comparison.
-  real(kind=rp), parameter :: end_tol = 1.0e-8_rp
+  !> Relative tolerance for the analytic-vs-backward_mapping comparison, a
+  !! round-off check. Measured: up to 0.9 eps in dp, exact in sp.
+  real(kind=rp), parameter :: backward_rtol = 100.0_rp * NEKO_EPS
+  !> Absolute tolerance for the closed-form endpoint comparison, on values
+  !! up to 100 (an ulp of 100 is 64 eps). Measured: exact in dp and in sp.
+  real(kind=rp), parameter :: end_tol = 1000.0_rp * NEKO_EPS
   !> Polynomial order of the test space (order 7 => lx = 8).
   integer, parameter :: LX = 8
 
