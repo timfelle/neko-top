@@ -23,6 +23,16 @@
 !! above its floor, so the floor changes nothing there. The PDE filter and
 !! optimiser tolerances are not touched: single precision reaches their case
 !! values, and loosening the filter tolerance degraded the results.
+!!
+!! Covered keys: the velocity, pressure and scalar Krylov
+!! `absolute_tolerance` of `case.fluid` and `case.scalar`, the velocity and
+!! scalar ones of `case.adjoint_fluid` and `case.adjoint_scalar`, and the
+!! `tol` of every `steady` simulation component. The adjoint pressure solver
+!! reads `case.fluid.pressure_solver.absolute_tolerance`, so the fluid
+!! pressure floor covers the adjoint as well. Not covered: the array forms
+!! `case.scalars[i]` and `case.adjoint_scalars[i]`, which no unit case uses,
+!! and a `steady` component without an explicit `tol`, which keeps its
+!! default of 1e-6 since no key is ever added.
 module solver_tolerance_floor
   use json_module, only: json_file
   use num_types, only: dp
@@ -61,7 +71,6 @@ contains
 
     strict = .false.
     call params%get('case.fluid.strict_convergence', strict, found)
-    if (.not. found) strict = .false.
 
     has_steady = .false.
     call params%info('case.simulation_components', found, n_children = n)
@@ -82,9 +91,6 @@ contains
          velocity_factor)
     call raise_to_floor(params, &
          'case.fluid.pressure_solver.absolute_tolerance', pressure_factor)
-    call raise_to_floor(params, &
-         'case.adjoint_fluid.pressure_solver.absolute_tolerance', &
-         pressure_factor)
     call raise_to_floor(params, &
          'case.scalar.solver.absolute_tolerance', scalar_factor)
     call raise_to_floor(params, &

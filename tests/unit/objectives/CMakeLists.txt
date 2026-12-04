@@ -78,8 +78,10 @@ target_include_directories(time_window_tester_bin PRIVATE ${LOCAL_MOD_DIR})
 add_dependencies(Unit time_window_tester_bin)
 
 # Build the steady driver executable
-add_executable(steady_tester_bin EXCLUDE_FROM_ALL ${STEADY_DRIVER}
-    ${SHARED_TEST_SOURCES}/solver_tolerance_floor.f90)
+add_executable(steady_tester_bin EXCLUDE_FROM_ALL
+    ${STEADY_DRIVER}
+    ${SHARED_TEST_SOURCES}/solver_tolerance_floor.f90
+)
 target_link_libraries(steady_tester_bin
     PRIVATE objectives_user_obj Neko-TOP::neko-top
 )
