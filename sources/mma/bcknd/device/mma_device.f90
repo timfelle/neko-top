@@ -55,7 +55,7 @@ submodule (mma) mma_device
   use mpi_f08, only: MPI_IN_PLACE, MPI_MAX, MPI_MIN
   use profiler, only: profiler_start_region, profiler_end_region
   use logger, only: LOG_SIZE
-  use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_is_finite
 
   implicit none
 
@@ -359,7 +359,7 @@ contains
     type(c_ptr), intent(in) :: designx_d
     integer :: iter, itto, ierr
     real(kind=rp) :: epsi, residual_max, residual_norm, z, zeta, rez, rezeta, &
-         delz, dz, dzeta, steg, zold, zetaold, new_residual
+         delz, dz, dzeta, steg, zold, zetaold, new_residual, residual_norm_old
     ! vectors with size m
     type(vector_t) , pointer :: y, lambda, s, mu, rey, relambda, remu, res, &
          dely, dellambda, dy, dlambda, ds, dmu, yold, lambdaold, sold, muold
@@ -682,6 +682,7 @@ contains
           zetaold = zeta
           call device_copy(sold%x_d, s%x_d, this%m)
 
+          residual_norm_old = residual_norm
           new_residual = 2.0_rp * residual_norm
 
           ! Share the new_residual and steg values
@@ -799,6 +800,14 @@ contains
 
           call MPI_Allreduce(MPI_IN_PLACE, residual_max, 1, &
                mpi_real_precision, mpi_max, neko_comm, ierr)
+
+          ! Leave this epsilon level, as at max_iter, once the line search
+          ! fails to reduce the residual norm. In exact arithmetic the
+          ! Newton step is a descent direction for the norm, so this only
+          ! happens once round-off dominates the residual. A non-finite
+          ! norm keeps iterating as before.
+          if (ieee_is_finite(residual_norm) .and. &
+               .not. (residual_norm .lt. residual_norm_old)) exit
 
        end do
 
