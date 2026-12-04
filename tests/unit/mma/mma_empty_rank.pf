@@ -16,6 +16,7 @@ module mma_empty_rank
   use neko_config, only: NEKO_BCKND_DEVICE
   use comm, only: NEKO_COMM, pe_rank, MPI_REAL_PRECISION
   use mma, only: mma_t
+  use math, only: NEKO_EPS
   use vector, only: vector_t
   use matrix, only: matrix_t
   use device, only: HOST_TO_DEVICE, DEVICE_TO_HOST
@@ -37,8 +38,12 @@ module mma_empty_rank
   !> Number of MMA iterations, enough to update the asymptotes from the
   !! previous designs.
   integer, parameter :: n_iter = 6
-  !> Tolerance for the agreement with the design spread over both ranks.
-  real(kind=rp), parameter :: tol = 1.0e-10_rp
+  !> Tolerance for the agreement with the design spread over both ranks, on
+  !! the design and on the relative KKT residuals. The spread changes the
+  !! order of the global sums only, so it scales with the working precision.
+  !! Measured: design 0.5 eps (dp), 0.5 - 1 eps (sp, and 0.75 eps on the
+  !! sp device pdip run); KKT 8 - 11 eps (dp), 9 - 25 eps (sp).
+  real(kind=rp), parameter :: tol = 1000.0_rp * NEKO_EPS
 
 contains
 
