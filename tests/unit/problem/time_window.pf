@@ -16,8 +16,14 @@ module time_window
   use base_functional, only: base_functional_t
   use neko_config, only: NEKO_BCKND_DEVICE
   use device, only: device_memcpy, DEVICE_TO_HOST
+  use math, only: NEKO_EPS
 
   implicit none
+
+  !> Tolerance for a constant functional whose mean must not depend on the
+  !! window or the run length. Only the accumulation rounds, so it scales
+  !! with the working precision. Measured: up to 23 eps in dp, exact in sp.
+  real(kind=rp), parameter :: invariance_tol = 1000.0_rp * NEKO_EPS
 
   @TestCase
   type, extends(MPITestCase) :: test_time_window_case
@@ -211,36 +217,36 @@ contains
     ! No window at all, short run.
     call accumulate_ramp(expected, 0.0_rp, 0.1_dp, 0.0_dp, NEVER, dt, &
          value, sensitivity)
-    @assertEqual(expected, value, 1.0e-12_rp, "no window, end_time = 0.1")
+    @assertEqual(expected, value, invariance_tol, "no window, end_time = 0.1")
 
     ! No window at all, run twice as long.
     call accumulate_ramp(expected, 0.0_rp, 0.2_dp, 0.0_dp, NEVER, dt, &
          value, sensitivity)
-    @assertEqual(expected, value, 1.0e-12_rp, "no window, end_time = 0.2")
+    @assertEqual(expected, value, invariance_tol, "no window, end_time = 0.2")
 
     ! Only a start time.
     call accumulate_ramp(expected, 0.0_rp, 0.1_dp, 0.02_dp, NEVER, dt, &
          value, sensitivity)
-    @assertEqual(expected, value, 1.0e-12_rp, "start_time only")
+    @assertEqual(expected, value, invariance_tol, "start_time only")
 
     ! Only an end time.
     call accumulate_ramp(expected, 0.0_rp, 0.1_dp, 0.0_dp, 0.08_dp, dt, &
          value, sensitivity)
-    @assertEqual(expected, value, 1.0e-12_rp, "end_time only")
+    @assertEqual(expected, value, invariance_tol, "end_time only")
 
     ! Both, and the run extended well past the window.
     call accumulate_ramp(expected, 0.0_rp, 0.1_dp, 0.02_dp, 0.08_dp, dt, &
          value, sensitivity)
-    @assertEqual(expected, value, 1.0e-12_rp, "start_time and end_time")
+    @assertEqual(expected, value, invariance_tol, "start_time and end_time")
 
     call accumulate_ramp(expected, 0.0_rp, 0.2_dp, 0.02_dp, 0.08_dp, dt, &
          value, sensitivity)
-    @assertEqual(expected, value, 1.0e-12_rp, "window, end_time = 0.2")
+    @assertEqual(expected, value, invariance_tol, "window, end_time = 0.2")
 
     ! Halving the timestep must not change the average either.
     call accumulate_ramp(expected, 0.0_rp, 0.2_dp, 0.02_dp, 0.08_dp, &
          0.5_dp * dt, value, sensitivity)
-    @assertEqual(expected, value, 1.0e-12_rp, "window, halved timestep")
+    @assertEqual(expected, value, invariance_tol, "window, halved timestep")
 
   end subroutine invariant_constant_value
 
@@ -255,15 +261,16 @@ contains
 
     call accumulate_ramp(expected, 0.0_rp, 0.1_dp, 0.0_dp, NEVER, dt, &
          value, sensitivity)
-    @assertEqual(expected, sensitivity, 1.0e-12_rp, "no window")
+    @assertEqual(expected, sensitivity, invariance_tol, "no window")
 
     call accumulate_ramp(expected, 0.0_rp, 0.2_dp, 0.02_dp, 0.08_dp, dt, &
          value, sensitivity)
-    @assertEqual(expected, sensitivity, 1.0e-12_rp, "window, longer run")
+    @assertEqual(expected, sensitivity, invariance_tol, "window, longer run")
 
     call accumulate_ramp(expected, 0.0_rp, 0.2_dp, 0.02_dp, 0.08_dp, &
          0.5_dp * dt, value, sensitivity)
-    @assertEqual(expected, sensitivity, 1.0e-12_rp, "window, halved timestep")
+    @assertEqual(expected, sensitivity, invariance_tol, &
+         "window, halved timestep")
 
   end subroutine invariant_constant_sensitivity
 
