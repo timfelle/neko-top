@@ -52,7 +52,7 @@ submodule (mma) mma_device
   use neko_config, only: NEKO_BCKND_DEVICE, NEKO_DEVICE_MPI
   use device, only: DEVICE_TO_HOST
   use comm, only: neko_comm, pe_rank, mpi_real_precision
-  use mpi_f08, only: MPI_IN_PLACE, MPI_MAX, MPI_MIN
+  use mpi_f08, only: MPI_IN_PLACE, MPI_MAX, MPI_MIN, MPI_LAND, MPI_LOGICAL
   use profiler, only: profiler_start_region, profiler_end_region
   use logger, only: LOG_SIZE
   use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_is_finite
@@ -378,7 +378,8 @@ contains
 
     integer :: ind(35)
 
-    real(kind=rp) :: minimal_epsilon
+    real(kind=rp) :: minimal_epsilon, stall_tol
+    logical :: stalled
 
     call this%scratch%request(y, ind(1), this%m, .false.)
     call this%scratch%request(lambda, ind(2), this%m, .false.)
@@ -439,6 +440,8 @@ contains
     minimal_epsilon = max(0.9_rp * this%epsimin, 1.0e-12_rp)
     call MPI_Allreduce(MPI_IN_PLACE, minimal_epsilon, 1, &
          mpi_real_precision, mpi_min, neko_comm, ierr)
+
+    stall_tol = pdip_stall_rel_change * epsilon(1.0_rp)
 
     ! ------------------------------------------------------------------------ !
     ! The main loop of the primal-dual interior point method.
@@ -530,6 +533,8 @@ contains
             rezeta**2 + &
             device_norm(res%x_d, this%m) &
             + re_sq_norm)
+       call MPI_Allreduce(MPI_IN_PLACE, residual_norm, 1, &
+            mpi_real_precision, mpi_min, neko_comm, ierr)
 
        ! --------------------------------------------------------------------- !
        ! Internal loop
@@ -801,14 +806,37 @@ contains
           call MPI_Allreduce(MPI_IN_PLACE, residual_max, 1, &
                mpi_real_precision, mpi_max, neko_comm, ierr)
 
-          ! Leave this epsilon level, as at max_iter, once the line search
-          ! fails to reduce the residual norm. In exact arithmetic the
-          ! Newton step is a descent direction for the norm, so this only
-          ! happens once round-off dominates the residual. A non-finite
+          ! Leave this epsilon level, as at max_iter, after an iteration
+          ! that neither reduced the residual norm nor changed any component
+          ! of the iterate by more than pdip_stall_rel_change * epsilon
+          ! relative to its old value: the step was round-off. A non-finite
           ! norm keeps iterating as before.
+          ! The step directions are recomputed in the next iteration, so
+          ! they hold the changes of the iterate here.
           if (ieee_is_finite(residual_norm) .and. &
-               .not. (residual_norm .lt. residual_norm_old)) exit
-
+               .not. (residual_norm .lt. residual_norm_old)) then
+             call device_sub3(dx%x_d, x%x_d, xold%x_d, this%n)
+             call device_sub3(dxsi%x_d, xsi%x_d, xsiold%x_d, this%n)
+             call device_sub3(deta%x_d, eta%x_d, etaold%x_d, this%n)
+             stalled = max_rel_change(dx, xold, this%n) .le. stall_tol &
+                  .and. max_rel_change(dxsi, xsiold, this%n) .le. stall_tol &
+                  .and. max_rel_change(deta, etaold, this%n) .le. stall_tol
+             call MPI_Allreduce(MPI_IN_PLACE, stalled, 1, MPI_LOGICAL, &
+                  MPI_LAND, neko_comm, ierr)
+             call device_sub3(dy%x_d, y%x_d, yold%x_d, this%m)
+             call device_sub3(dlambda%x_d, lambda%x_d, lambdaold%x_d, this%m)
+             call device_sub3(dmu%x_d, mu%x_d, muold%x_d, this%m)
+             call device_sub3(ds%x_d, s%x_d, sold%x_d, this%m)
+             stalled = stalled &
+                  .and. max_rel_change(dy, yold, this%m) .le. stall_tol &
+                  .and. abs(z - zold) .le. stall_tol * abs(zold) &
+                  .and. max_rel_change(dlambda, lambdaold, this%m) .le. &
+                  stall_tol &
+                  .and. max_rel_change(dmu, muold, this%m) .le. stall_tol &
+                  .and. abs(zeta - zetaold) .le. stall_tol * abs(zetaold) &
+                  .and. max_rel_change(ds, sold, this%m) .le. stall_tol
+             if (stalled) exit
+          end if
        end do
 
        epsi = 0.1_rp * epsi
@@ -831,6 +859,25 @@ contains
 
     !free all the initiated variables in this subroutine
     call this%scratch%relinquish(ind)
+
+  contains
+
+    !> Largest change of an iterate vector relative to its old value.
+    !! device_maxval2 with 1 and -1 gives the largest relative change of
+    !! either sign; a zero old value with a change gives infinity.
+    !! @param change The change of the vector.
+    !! @param old The old value of the vector.
+    !! @param n The length of the vectors.
+    function max_rel_change(change, old, n) result(res)
+      type(vector_t), intent(in) :: change, old
+      integer, intent(in) :: n
+      real(kind=rp) :: res
+
+      res = max(device_maxval2(change%x_d, old%x_d, 1.0_rp, n), &
+           device_maxval2(change%x_d, old%x_d, -1.0_rp, n))
+
+    end function max_rel_change
+
   end subroutine mma_subsolve_pdip_device
 
   !> solve the subproblem defined by this%pij, this%qij, etc. using dual

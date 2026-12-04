@@ -33,7 +33,7 @@
 
 submodule (mma) mma_cpu
   use lapack_interfaces, only: gesv
-  use mpi_f08, only: MPI_IN_PLACE, MPI_MAX, MPI_MIN
+  use mpi_f08, only: MPI_IN_PLACE, MPI_MAX, MPI_MIN, MPI_LAND, MPI_LOGICAL
   use comm, only: neko_comm, pe_rank, mpi_real_precision
   use math, only: NEKO_EPS
   use profiler, only: profiler_start_region, profiler_end_region
@@ -493,7 +493,8 @@ contains
 
     ! Parameters for global communication
     real(kind=rp) :: re_sq_norm
-    real(kind=rp) :: minimal_epsilon
+    real(kind=rp) :: minimal_epsilon, stall_tol
+    logical :: stalled
 
     ! ------------------------------------------------------------------------ !
     ! initial value for the parameters in the subsolve based on
@@ -516,6 +517,8 @@ contains
     minimal_epsilon = max(0.9_rp * this%epsimin, 1.0e-12_rp)
     call MPI_Allreduce(MPI_IN_PLACE, minimal_epsilon, 1, &
          mpi_real_precision, MPI_MIN, neko_comm, ierr)
+
+    stall_tol = pdip_stall_rel_change * epsilon(1.0_rp)
 
     ! ------------------------------------------------------------------------ !
     ! The main loop of the primal-dual interior point method.
@@ -581,6 +584,8 @@ contains
             1, mpi_real_precision, mpi_sum, neko_comm, ierr)
 
        residual_norm = sqrt(norm2(residual_small)**2 + re_sq_norm)
+       call MPI_Allreduce(MPI_IN_PLACE, residual_norm, 1, &
+            mpi_real_precision, MPI_MIN, neko_comm, ierr)
 
        ! --------------------------------------------------------------------- !
        ! Internal loop
@@ -822,13 +827,28 @@ contains
           call MPI_Allreduce(MPI_IN_PLACE, residual_max, 1, &
                mpi_real_precision, MPI_MAX, neko_comm, ierr)
 
-          ! Leave this epsilon level, as at max_iter, once the line search
-          ! fails to reduce the residual norm. In exact arithmetic the
-          ! Newton step is a descent direction for the norm, so this only
-          ! happens once round-off dominates the residual. A non-finite
+          ! Leave this epsilon level, as at max_iter, after an iteration
+          ! that neither reduced the residual norm nor changed any component
+          ! of the iterate by more than pdip_stall_rel_change * epsilon
+          ! relative to its old value: the step was round-off. A non-finite
           ! norm keeps iterating as before.
           if (ieee_is_finite(residual_norm) .and. &
-               .not. (residual_norm .lt. residual_norm_old)) exit
+               .not. (residual_norm .lt. residual_norm_old)) then
+             stalled = all(abs(x - xold) .le. stall_tol * abs(xold)) .and. &
+                  all(abs(xsi - xsiold) .le. stall_tol * abs(xsiold)) .and. &
+                  all(abs(eta - etaold) .le. stall_tol * abs(etaold))
+             call MPI_Allreduce(MPI_IN_PLACE, stalled, 1, MPI_LOGICAL, &
+                  MPI_LAND, neko_comm, ierr)
+             stalled = stalled .and. &
+                  all(abs(y - yold) .le. stall_tol * abs(yold)) .and. &
+                  abs(z - zold) .le. stall_tol * abs(zold) .and. &
+                  all(abs(lambda - lambdaold) .le. &
+                  stall_tol * abs(lambdaold)) .and. &
+                  all(abs(mu - muold) .le. stall_tol * abs(muold)) .and. &
+                  abs(zeta - zetaold) .le. stall_tol * abs(zetaold) .and. &
+                  all(abs(s - sold) .le. stall_tol * abs(sold))
+             if (stalled) exit
+          end if
        end do
 
        epsi = 0.1_rp * epsi

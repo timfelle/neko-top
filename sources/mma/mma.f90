@@ -162,6 +162,15 @@ module mma
   real(kind=rp), parameter :: scale_default = 1.0_rp
   logical, parameter :: auto_scale_default = .false.
 
+  ! A PDIP iteration whose line search does not reduce the residual norm
+  ! ends its epsilon level if no component of the iterate changed by more
+  ! than this many times epsilon(1.0_rp) relative to its old value. On
+  ! mma_empty_rank in single precision (host pdip, 18 subsolves) the
+  ! Newton iterations / line-search trials are 8532 / 141831 without the
+  ! exit, 2985 / 42232 at 0 (an unchanged iterate), 1248 / 10488 at 4,
+  ! 940 / 5317 at 16 and 855 / 4606 without the bound on the change.
+  real(kind=rp), parameter :: pdip_stall_rel_change = 16.0_rp
+
   ! ========================================================================== !
   ! interface for cpu backend module subroutines
 
