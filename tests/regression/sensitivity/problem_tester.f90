@@ -132,15 +132,22 @@ program problem_tester
           DEVICE_TO_HOST, .true.)
   end if
 
-  i_local = maxloc(abs(sensitivities%x), dim=1)
-  local_abs_max = abs(sensitivities%x(i_local))
+  ! A rank without local design entries has nothing to offer: maxloc of an
+  ! empty array returns 0, which is not a valid index.
+  if (sensitivities%size() .gt. 0) then
+     i_local = maxloc(abs(sensitivities%x), dim=1)
+     local_abs_max = abs(sensitivities%x(i_local))
+  else
+     i_local = -1
+     local_abs_max = -1.0_rp
+  end if
   global_abs_max = glmax(abs(sensitivities%x), sensitivities%size()) ! DEVICE?
 
   ! Rank-based tie-breaker: of the ranks holding the global maximum, the
   ! highest rank owns the perturbed entry. The reduction is on the integer
   ! rank, since a real-valued encoding of the rank does not resolve in single
   ! precision and would let several ranks perturb at once.
-  if (abscmp(local_abs_max, global_abs_max)) then
+  if (i_local .ge. 1 .and. abscmp(local_abs_max, global_abs_max)) then
      owner_arr(1) = pe_rank
   else
      owner_arr(1) = -1

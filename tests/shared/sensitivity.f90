@@ -88,17 +88,17 @@ contains
             DEVICE_TO_HOST, .true.)
     end if
 
-    ! Get global target sensitivity. Only the owning rank (i >= 0) holds the
+    ! Get global target sensitivity. Only the owning rank (i >= 1) holds the
     ! entry; every other rank contributes zero to the reduction so all ranks
     ! end up with the same global value.
-    if (i .ge. 0) then
+    if (i .ge. 1) then
        work_arr(1) = target_sensitivities%x(i)
     else
        work_arr(1) = 0.0_rp
     end if
     target_sensitivity_i = glsum(work_arr, 1)
 
-    if (i .ge. 0 .and. pe_rank .eq. 0) then
+    if (i .ge. 1 .and. pe_rank .eq. 0) then
        write(*, '(I0,1X,A,F10.6,1X,A,F10.6,F10.6,F10.6,A)') &
             i, 'Design variable ', design_vector%x(i), &
             'Location [', des%x(i), des%y(i), des%z(i), ']'
@@ -135,8 +135,8 @@ contains
 
        ! Reset the design field
        design_perturbed%x = design_vector%x
-       ! only one rank perturbs, we assume i < 0 implies this rank doesn't
-       if (i .ge. 0) then
+       ! only one rank perturbs, we assume i < 1 implies this rank doesn't
+       if (i .ge. 1) then
           ! Ensure the perturbation stays within the bounds
           if (design_vector%x(i) .gt. 0.5_rp) perturb = -perturb
           design_perturbed%x(i) = design_vector%x(i) + perturb
