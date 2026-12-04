@@ -87,7 +87,11 @@ contains
     integer :: i
     character(len=256) :: msg
     integer, parameter :: max_iter = 12
-    real(kind=rp), parameter :: tol = 1.0e-7_rp
+    ! Absolute tolerance on the objective (about 1.2 at the checkpoint and
+    ! 0.89 at the end). Bit-identical on the CPU; on the CUDA backend the
+    ! atomic reductions of the phmg pressure preconditioner make a
+    ! recomputed objective differ by up to 41 eps in dp and 2 eps in sp.
+    real(kind=rp), parameter :: tol = 1000.0_rp * NEKO_EPS
     real(kind=rp), parameter :: tol_x = 1.0e-14_rp
 
     ! ------------------------------------------------------------------------ !
