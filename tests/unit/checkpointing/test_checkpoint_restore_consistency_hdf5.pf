@@ -20,8 +20,9 @@ module test_checkpoint_restore_consistency_hdf5
   integer, parameter :: checkpoint_saves_in_memory = 10
   integer, parameter :: n_forward_steps = 55
   real(kind=dp), parameter :: end_time_in_steps = 55.0_dp
-  !> A restored state is bit-identical to the saved one in dp and in sp, as
-  !! in the chkp variant of this test.
+  !> Bound on the RMS difference between a restored and a saved state, one
+  !! NEKO_EPS as in the chkp variant of this test. Measured: exactly 0 on
+  !! the CPU in dp and sp, and on CUDA dp.
   real(kind=rp), parameter :: restore_tolerance = NEKO_EPS
 
   @TestCase

@@ -88,9 +88,10 @@ contains
     character(len=256) :: msg
     integer, parameter :: max_iter = 12
     ! Absolute tolerance on the objective (about 1.2 at the checkpoint and
-    ! 0.89 at the end). Bit-identical on the CPU; on the CUDA backend the
-    ! atomic reductions of the phmg pressure preconditioner make a
-    ! recomputed objective differ by up to 41 eps in dp and 2 eps in sp.
+    ! 0.89 at the end). Measured difference 0 on the CPU in dp and sp, and
+    ! in the test on CUDA dp; but the atomic reductions of the phmg pressure
+    ! preconditioner on CUDA can make a recomputed objective differ by up
+    ! to 41 eps in dp and 2 eps in sp.
     real(kind=rp), parameter :: tol = 1000.0_rp * NEKO_EPS
     real(kind=rp), parameter :: tol_x = 1.0e-14_rp
 
@@ -187,8 +188,8 @@ contains
     end do
 
     ! ------------------------------------------------------------------------ !
-    ! Verify that the restored design matches the original one
-    ! up to slightly looser tolerance
+    ! Verify that the continued run ends at the objective and design of the
+    ! uninterrupted one, with the same tolerances as the restored state
 
     call prob%get_objective_value(f)
     call des%get_values(x)

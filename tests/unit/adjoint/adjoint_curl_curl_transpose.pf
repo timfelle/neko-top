@@ -82,10 +82,10 @@ module adjoint_curl_curl_transpose
   real(kind=rp), parameter :: rho_val = 1.9_rp
 
   !> Relative tolerance for the transpose identity, which holds exactly up to
-  !! round-off. The true transpose agrees to 3 - 14 eps (dp) and 0.5 - 7 eps
-  !! (sp) over the four cases, while a wrong load (a sign error, or the
-  !! boundary-only surrogate) disagrees at the 0.1-2x level, so this
-  !! tolerance has orders of margin either way.
+  !! round-off. On the CPU the true transpose agrees to 3 - 14 eps (dp) and
+  !! 0.5 - 7 eps (sp) over the four cases, while a wrong load (a sign
+  !! error, or the boundary-only surrogate) disagrees at the 0.1-2x level,
+  !! so this tolerance has orders of margin either way.
   real(kind=rp), parameter :: transpose_rtol = 1000.0_rp * NEKO_EPS
 
   !> Floor below which a reference magnitude is treated as numerically

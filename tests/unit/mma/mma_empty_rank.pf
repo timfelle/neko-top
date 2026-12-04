@@ -41,8 +41,9 @@ module mma_empty_rank
   !> Tolerance for the agreement with the design spread over both ranks, on
   !! the design and on the relative KKT residuals. The spread changes the
   !! order of the global sums only, so it scales with the working precision.
-  !! Measured: design 0.5 eps (dp), 0.5 - 1 eps (sp, and 0.75 eps on the
-  !! sp device pdip run); KKT 8 - 11 eps (dp), 9 - 25 eps (sp).
+  !! Measured: design 0.5 eps (dp, CPU and CUDA), 0.5 - 1 eps (sp CPU) and
+  !! 0.75 eps (sp CUDA, device pdip); KKT 8 - 11 eps (dp, CPU and CUDA),
+  !! 9 - 25 eps (sp CPU).
   real(kind=rp), parameter :: tol = 1000.0_rp * NEKO_EPS
 
 contains

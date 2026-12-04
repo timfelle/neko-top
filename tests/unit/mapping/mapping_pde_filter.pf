@@ -81,8 +81,10 @@ module mapping_pde_filter
   !! where filter_tol is reachable, and the round-off floor of the solve
   !! where it is not (single precision). Each takes the larger of the two;
   !! the first term alone applies in double precision. Measured: linearity
-  !! 2 - 13 eps in dp and 2 - 10 eps (up to 1.2e-6) in sp; adjoint relative
-  !! difference 3.6e-8 in dp, 1.4e-5 (122 eps) in sp, on |lhs| = 1.4e-6.
+  !! 2 - 13 eps on the CPU and 2 - 11 eps on CUDA in dp, 2 - 10 eps (up to
+  !! 1.2e-6) on the CPU in sp; adjoint relative difference 3.6e-8 on the CPU
+  !! and on CUDA in dp, 1.4e-5 (122 eps) on the CPU in sp, on
+  !! |lhs| = 1.4e-6.
   real(kind=rp), parameter :: linearity_rtol = &
        max(1.0e-6_rp, 1000.0_rp * NEKO_EPS)
   real(kind=rp), parameter :: adjoint_rtol = &

@@ -22,7 +22,8 @@ module time_window
 
   !> Tolerance for a constant functional whose mean must not depend on the
   !! window or the run length. Only the accumulation rounds, so it scales
-  !! with the working precision. Measured: up to 23 eps in dp, exact in sp.
+  !! with the working precision. Measured: up to 23 eps in dp (CPU and
+  !! CUDA), exact in sp (CPU).
   real(kind=rp), parameter :: invariance_tol = 1000.0_rp * NEKO_EPS
 
   @TestCase

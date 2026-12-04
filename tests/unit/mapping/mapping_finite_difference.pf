@@ -59,7 +59,8 @@ module mapping_finite_difference
   !! that does not exceed the previous bound of 1e-12 in dp.
   real(kind=rp), parameter :: backward_rtol = 4500.0_rp * NEKO_EPS
   !> Absolute tolerance for the closed-form endpoint comparison, on values
-  !! up to 100 (an ulp of 100 is 64 eps). Measured: exact in dp and in sp.
+  !! up to 100 (an ulp of 100 is 64 eps). Measured: exact on the CPU in dp
+  !! and sp.
   real(kind=rp), parameter :: end_tol = 1000.0_rp * NEKO_EPS
   !> Polynomial order of the test space (order 7 => lx = 8).
   integer, parameter :: LX = 8

@@ -40,7 +40,8 @@ module volume_constraint_free
   character(len=*), parameter :: case_file = "volume_constraint_free.case"
 
   !> Both constraints run the same arithmetic, so they must agree tightly.
-  !! Measured: bit-identical in dp and in sp.
+  !! The bound is one NEKO_EPS. Measured: exactly 0 on the CPU in dp and sp,
+  !! and on CUDA dp.
   real(kind=rp), parameter :: match_tol = NEKO_EPS
 
   !> The filter must move the sensitivity by at least this fraction of its
