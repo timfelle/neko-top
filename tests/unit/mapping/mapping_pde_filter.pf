@@ -46,7 +46,7 @@ module mapping_pde_filter
   use gather_scatter, only: gs_t
   use field, only: field_t
   use coefs, only: coef_t
-  use math, only: glsc3
+  use math, only: glsc3, NEKO_EPS
   use field_math, only: field_copy, field_cmult, field_add2s2, field_sub3
   use PDE_filter_mapping, only: PDE_filter_t
   use json_module, only: json_file
@@ -76,9 +76,17 @@ module mapping_pde_filter
   !! tolerance; a large h avoids cancellation error).
   real(kind=rp), parameter :: jvp_h = 1.0_rp
 
-  !> Tolerances for the three checks.
-  real(kind=rp), parameter :: linearity_rtol = 1.0e-6_rp
-  real(kind=rp), parameter :: adjoint_rtol = 1.0e-6_rp
+  !> Tolerances for the three checks. The linearity and adjoint checks
+  !! compare separate Krylov solves, so their error is the solver's error
+  !! where filter_tol is reachable, and the round-off floor of the solve
+  !! where it is not (single precision). Each takes the larger of the two;
+  !! the first term alone applies in double precision. Measured: linearity
+  !! 2 - 13 eps in dp and 2 - 10 eps (up to 1.2e-6) in sp; adjoint relative
+  !! difference 3.6e-8 in dp, 1.4e-5 (122 eps) in sp, on |lhs| = 1.4e-6.
+  real(kind=rp), parameter :: linearity_rtol = &
+       max(1.0e-6_rp, 1000.0_rp * NEKO_EPS)
+  real(kind=rp), parameter :: adjoint_rtol = &
+       max(1.0e-6_rp, 1.0e4_rp * NEKO_EPS)
   real(kind=rp), parameter :: regression_rtol = 1.0e-10_rp
 
   !> Whether the log has been initialized.
