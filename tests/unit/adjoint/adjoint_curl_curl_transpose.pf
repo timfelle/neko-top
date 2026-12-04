@@ -64,7 +64,7 @@ module adjoint_curl_curl_transpose
   use field, only: field_t
   use coefs, only: coef_t
   use operators, only: curl, cdtp
-  use math, only: col2, col3, cmult
+  use math, only: col2, col3, cmult, NEKO_EPS
   use field_math, only: field_glsc2, field_add2, field_add3
   use comm, only: NEKO_COMM, pe_rank, pe_size
   use pfunit_comm_utils, only: comm_init_test, comm_free_test
@@ -81,12 +81,12 @@ module adjoint_curl_curl_transpose
   real(kind=rp), parameter :: mu_val = 0.7_rp
   real(kind=rp), parameter :: rho_val = 1.9_rp
 
-  !> Relative tolerance for the transpose identity. The true transpose
-  !! agrees to 1e-13 - 1e-15 relative error in dense and random checks,
-  !! while a wrong load (a sign error, or the boundary-only surrogate)
-  !! disagrees at the 0.1-2x level, so this tolerance has orders of margin
-  !! either way.
-  real(kind=rp), parameter :: transpose_rtol = 1.0e-9_rp
+  !> Relative tolerance for the transpose identity, which holds exactly up to
+  !! round-off. The true transpose agrees to 3 - 14 eps (dp) and 0.5 - 7 eps
+  !! (sp) over the four cases, while a wrong load (a sign error, or the
+  !! boundary-only surrogate) disagrees at the 0.1-2x level, so this
+  !! tolerance has orders of margin either way.
+  real(kind=rp), parameter :: transpose_rtol = 1000.0_rp * NEKO_EPS
 
   !> Floor below which a reference magnitude is treated as numerically
   !! zero, guarding against a vacuous pass on an all-zero field.
