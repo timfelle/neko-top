@@ -30,6 +30,7 @@ module volume_constraint_free
   use neko_top, only: neko_top_register_types
   use vector, only: vector_t
   use num_types, only: rp
+  use math, only: NEKO_EPS
   use registry, only: neko_registry
   use scratch_registry, only: neko_scratch_registry
   use device, only: DEVICE_TO_HOST
@@ -39,7 +40,8 @@ module volume_constraint_free
   character(len=*), parameter :: case_file = "volume_constraint_free.case"
 
   !> Both constraints run the same arithmetic, so they must agree tightly.
-  real(kind=rp), parameter :: match_tol = 1.0e-12_rp
+  !! Measured: bit-identical in dp and in sp.
+  real(kind=rp), parameter :: match_tol = NEKO_EPS
 
   !> The filter must move the sensitivity by at least this fraction of its
   !! magnitude, or the test could not tell a stale mapping from none.

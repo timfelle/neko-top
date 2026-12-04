@@ -1,7 +1,7 @@
 module test_checkpoint_restore_consistency_hdf5
   use pfunit
   use num_types, only: dp, rp
-  use math, only: abscmp
+  use math, only: abscmp, NEKO_EPS
   use simulation_m, only: simulation_t
   use state_recover_checkpoint, only: state_recover_checkpoint_t
   use simulation, only: simulation_init, simulation_step, simulation_finalize
@@ -20,7 +20,9 @@ module test_checkpoint_restore_consistency_hdf5
   integer, parameter :: checkpoint_saves_in_memory = 10
   integer, parameter :: n_forward_steps = 55
   real(kind=dp), parameter :: end_time_in_steps = 55.0_dp
-  real(kind=rp), parameter :: restore_tolerance = 1.0e-11_rp
+  !> A restored state is bit-identical to the saved one in dp and in sp, as
+  !! in the chkp variant of this test.
+  real(kind=rp), parameter :: restore_tolerance = NEKO_EPS
 
   @TestCase
   type, extends(MPITestCase) :: test_checkpoint_restore_consistency_hdf5_case
