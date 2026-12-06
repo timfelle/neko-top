@@ -22,6 +22,7 @@
             "scheme": "pnpn",
             "mu": 5.0e-4,
             "rho": 1.7,
+            "strict_convergence": true,
             "initial_condition": {
                 "type": "uniform",
                 "value": [ 0.0, 0.0, 0.0 ]
