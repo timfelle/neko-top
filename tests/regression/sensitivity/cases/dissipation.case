@@ -60,8 +60,15 @@
         },
         "simulation_components": [
             {
+                // The tolerance is negative so that it is never met: every
+                // forward solve runs to end_time, and the unperturbed and
+                // perturbed states the finite difference compares are taken
+                // at the same time. A positive tolerance froze the unperturbed
+                // solve at an earlier step than the perturbed ones, at a step
+                // that moves with the tolerance, the solver settings and the
+                // precision.
                 "type": "steady",
-                "tol": 1e-10,
+                "tol": -1.0,
                 "compute_control": "tsteps",
                 "compute_value": 1
             }
