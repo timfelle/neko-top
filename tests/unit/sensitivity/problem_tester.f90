@@ -211,7 +211,13 @@ program problem_tester
              DEVICE_TO_HOST, .true.)
      end if
 
-     i_max = maxloc(abs(target_sensitivities(it)%x), dim=1)
+     ! A rank without local design entries has no allocated sensitivity
+     ! array to search, and no entry to perturb.
+     if (target_sensitivities(it)%size() .gt. 0) then
+        i_max = maxloc(abs(target_sensitivities(it)%x), dim=1)
+     else
+        i_max = -1
+     end if
 
      call compute_sensitivity(prob, sim, des, target_sensitivities(it), &
           i_max, perturbations, tolerance, trim(parameter_file), &

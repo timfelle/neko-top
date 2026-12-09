@@ -77,7 +77,7 @@ program problem_tester
 
   integer :: i_max
   integer :: i_local
-  real(kind=rp) :: local_abs_max, global_abs_max
+  real(kind=rp) :: local_abs_max, global_abs_max, max_arr(1)
   integer :: owner_arr(1), owner
 
   !> What this run checks: the weighted objective total, individual
@@ -219,8 +219,8 @@ program problem_tester
              DEVICE_TO_HOST, .true.)
      end if
 
-     ! A rank without local design entries has nothing to offer: maxloc of
-     ! an empty array returns 0, which is not a valid index.
+     ! A rank without local design entries has nothing to offer, and its
+     ! sensitivity array is not even allocated, so it must not be touched.
      if (target_sensitivities(it)%size() .gt. 0) then
         i_local = maxloc(abs(target_sensitivities(it)%x), dim=1)
         local_abs_max = abs(target_sensitivities(it)%x(i_local))
@@ -228,8 +228,10 @@ program problem_tester
         i_local = -1
         local_abs_max = -1.0_rp
      end if
-     global_abs_max = glmax(abs(target_sensitivities(it)%x), &
-          target_sensitivities(it)%size()) ! DEVICE?
+     ! Reduce the local maxima rather than the arrays, so that an empty rank
+     ! takes part in the collective without reading its array.
+     max_arr(1) = local_abs_max
+     global_abs_max = glmax(max_arr, 1)
 
      ! Rank-based tie-breaker: of the ranks holding the global maximum, the
      ! highest rank owns the perturbed entry. The reduction is on the integer
