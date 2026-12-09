@@ -66,7 +66,10 @@
                 // at the same time. A positive tolerance froze the unperturbed
                 // solve at an earlier step than the perturbed ones, at a step
                 // that moves with the tolerance, the solver settings and the
-                // precision.
+                // precision. The unit drivers' precision floor
+                // (solver_tolerance_floor_apply) must never be applied to
+                // these cases: it would raise the negative tolerance and
+                // bring the early freeze back.
                 "type": "steady",
                 "tol": -1.0,
                 "compute_control": "tsteps",
@@ -92,13 +95,14 @@
     },
     "optimization": {
         // fd_test_tolerance: at m_min = 1e-4 the FD estimate differs from the
-        // adjoint sensitivity by -2.092e-5, relative to |adjoint| (the FD
-        // check's error column). Set to the reachable-tolerance floor tol_min
-        // (4.53e-5, rounded up to 1 s.f.), exceeding 2|e(m_min)| and 2(|C| +
-        // |A| m_min^p), both 4.18e-5. Rule and symbols:
+        // adjoint sensitivity by -1.982e-5, relative to |adjoint| (the FD
+        // check's error column). Set to 2(|C| + |A| m_min^p), p the median
+        // order over the run (about 1), from Richardson extrapolation (4.14e-5,
+        // rounded up to 1 s.f.), which exceeds 2|e(m_min)| (3.96e-5) and the
+        // reachable-tolerance floor tol_min (6.87e-6). Rule and symbols:
         // tests/unit/sensitivity/readme.md. Derived on a 16x8x1-element mesh, 2
-        // MPI ranks, Neko 7eeba5e64; re-derive under the conditions listed in
-        // tests/unit/sensitivity/readme.md.
+        // MPI ranks, Neko c861396da, from solves run to end_time; re-derive
+        // under the conditions listed in tests/unit/sensitivity/readme.md.
         "fd_test_tolerance": 5.0e-5,
         "domain": {
             "type": "point_zone",
