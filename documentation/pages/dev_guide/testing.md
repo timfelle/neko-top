@@ -10,6 +10,14 @@ fix was included in version 4.7.1 of pFUnit.
 
 ## Unit Testing
 
+The unit sensitivity and steady-log drivers call `solver_tolerance_floor_apply`
+(`tests/shared/solver_tolerance_floor.f90`) right after reading the case. For
+steady-type cases (`strict_convergence` or a `steady` simulation component) it
+raises the Krylov and steady tolerances that the case sets to
+`max(case value, x * NEKO_EPS)`, with x = 1 for velocity and scalar, 30 for
+pressure and 1e4 for `steady`. In double precision this changes nothing. See
+the module's docstring for the covered keys.
+
 ## Build types {#testing-build-types}
 
 `./setup.sh -t` builds tests and, unless a build type is already chosen
@@ -44,6 +52,61 @@ of `ctest`. Both locate the binary in the build tree (its
 `RUNTIME_OUTPUT_DIRECTORY`) via `NEKO_TOP_BUILD_DIR`, which defaults to
 `<repo root>/build` -- the directory `./setup.sh -t` creates -- and can be
 set to a differently-named build directory.
+
+### Steady finite-difference cases run to the end time {#testing-regression-steady}
+
+The steady regression sensitivity cases `viscous_dissipation`,
+`brinkman_dissipation`, `dissipation` and `dissipation_weights` run every
+forward solve to the end time. Their `steady` simulation component stays in
+place and still writes `steady_state_data.csv`, but its `tol` is `-1.0`. The
+criterion is a norm and cannot be negative, so the fluid is never frozen, in any
+working precision. The cases carry a comment saying so.
+
+**Why.** The finite-difference (FD) check compares an unperturbed solve with
+perturbed solves. With the former `tol` of 1e-10 the unperturbed solve froze at
+step 559 of 1000, while the perturbed solves mostly ran to the end (one froze at
+step 793 in two of the cases), so the base and perturbed objectives were taken
+at different times. At the smallest step, h = 1e-4, the difference quotient
+amplifies a relative change of 4e-13 in the objective into about 4 % of the FD
+error, and the former references contained that artefact. The table gives the
+deviation of the h = 1e-4 FD error from the linear-in-h trend fitted on the
+larger steps:
+
+| Case                   | Base frozen | Run to the end |
+|------------------------|-------------|----------------|
+| `viscous_dissipation`  | 4.2e-2      | 2.0e-4         |
+| `brinkman_dissipation` | 3.0e-2      | 1.3e-3         |
+| `dissipation_weights`  | 2.3e-2      | 1.4e-3         |
+| `dissipation`          | 2.6e-3      | 4.4e-4         |
+
+**Why not a tighter or precision-scaled tolerance.** The steady criterion
+(change between consecutive steps divided by dt) does not go to zero. In double
+precision it plateaus near 1e-10 (minimum 3.6e-11), set by the pressure
+increment divided by dt = 1e-3; the velocity part flattens near 2e-13. A longer
+end time gives more of the plateau, a smaller dt raises it, and tightening the
+Krylov tolerances to machine epsilon leaves it unchanged. The freeze step, and
+through it the comparison with the reference, moves when the tolerance changes
+by a few percent (two cases reproduce the former references only within -0.8 %
+and +3.2 % of 1e-10) and with the working precision. No tolerance of the form
+x * epsilon is therefore both reachable and robust.
+
+**References.** The four references were regenerated from the corrected cases.
+The objective column is bit-identical, the FD-estimate column changed by at
+most 8.4e-7 relative and the error column by up to 4.1e-2 relative, at
+h = 1e-4. The comparison tolerances in `FD_check.py` (5e-6 on values, 1e-2 on
+the error column), the per-case `fd_test_tolerance`, the FD steps and the ctest
+timeouts are unchanged. Each case takes about 1.3 times the former wall time
+(about 300 s, against a timeout of 1800 s).
+
+**Exceptions.** `passive_scalar` keeps its steady freeze: its base and
+perturbed solves all freeze at the same step (7247 of 10000), so there is no
+time mismatch (trend deviation 3.2e-3 frozen, 3.3e-3 run to the end).
+`scalar_mixing` freezes the fluid by design.
+
+**Adding a steady FD regression case.** Either make sure that the base and all
+perturbed solves freeze at the same step (compare `steady_state_data.csv`), or
+run to the end time with a negative `tol`. Do not rely on a freeze step when
+generating a reference.
 
 ## Validation tests {#testing-validation}
 
