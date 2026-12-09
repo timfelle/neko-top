@@ -48,11 +48,11 @@ module adjoint_sample_steps
   !> The number of windows checked.
   integer, parameter :: n_windows = 3
   !> The start of each window.
-  real(kind=rp), parameter :: window_start(n_windows) = &
-       [0.01_rp, 0.035_rp, 0.05_rp]
+  real(kind=dp), parameter :: window_start(n_windows) = &
+       [0.01_dp, 0.035_dp, 0.05_dp]
   !> The end of each window.
-  real(kind=rp), parameter :: window_end(n_windows) = &
-       [0.025_rp, 0.05_rp, 0.07_rp]
+  real(kind=dp), parameter :: window_end(n_windows) = &
+       [0.025_dp, 0.05_dp, 0.07_dp]
 
   !> An objective that records the steps of the forward run it is sampled
   !! at, and the times it is sampled at, by the forward run and by the
