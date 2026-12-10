@@ -117,8 +117,8 @@ def read_csv(path):
     """Read a driver-written CSV into {direction: {column: [values]}}.
 
     The header must be the first line and appear once; every other line is
-    a data row of exactly ``len(COLUMNS)`` numbers. The rows of a direction
-    must form one contiguous block with strictly descending step
+    a data row of exactly ``len(COLUMNS)`` finite numbers. The rows of a
+    direction must form one contiguous block with strictly descending step
     magnitudes. Anything else stops the comparison with the reason.
 
     Deliberately stdlib-only: this runs inside a ctest gate, and the gate
@@ -146,6 +146,13 @@ def read_csv(path):
             values = [float(cell) for cell in row]
         except ValueError as error:
             raise SystemExit(f"{path}:{line}: malformed data row ({error}).")
+        # float() accepts nan and inf. A NaN in any row but the first of a
+        # block would be passed over by the max() of compare(), so neither
+        # file may carry one.
+        for name, value in zip(COLUMNS, values):
+            if not math.isfinite(value):
+                raise SystemExit(f"{path}:{line}: {name} is not finite "
+                                 f"({value}).")
         direction = int(values[0])
         if direction != values[0] or direction not in DIRECTION_NAMES:
             raise SystemExit(f"{path}:{line}: unknown direction {row[0]}.")
