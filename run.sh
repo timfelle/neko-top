@@ -65,7 +65,7 @@ DRY=false
 RERUN=false
 
 # List possible options
-OPTIONS=all,clean,help,neko,delete,submit:,dry-run,re-run,sequential,procs:,nrestart:
+OPTIONS=all,clean,help,neko,delete,submit:,dry-run,re-run,sequential,procs:
 OPT=a,c,h,n,s:,d,r,p:
 
 # Parse the inputs for options

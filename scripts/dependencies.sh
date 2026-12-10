@@ -446,10 +446,12 @@ function find_neko() {
 
         [ -z "$CURRENT_DIR" ] && CURRENT_DIR=$(pwd)
         cd $NEKO_DIR
+        NEKO_REBUILD=false
         if [[ ! -f "configure" || "$NEKO_CLEAN" == true ]]; then
             ./regen.sh
+            NEKO_REBUILD=true
         fi
-        if [[ ! -f Makefile || "$NEKO_CLEAN" == true ]]; then
+        if [[ ! -f Makefile || "$NEKO_REBUILD" == true ]]; then
 
             # Only apply the user-defined flags if they are set, otherwise use
             # the default internally.
@@ -459,14 +461,20 @@ function find_neko() {
             [ "${NEKO_CUDA_CFLAGS+set}" ] && export CUDA_CFLAGS="$NEKO_CUDA_CFLAGS"
 
             ./configure --prefix="$(realpath ./)" $FEATURES
+            NEKO_REBUILD=true
         fi
 
         # Update compile dependencies if makedepf90 is installed
-        if [[ -n "$(which makedepf90 2>/dev/null)" && "$NEKO_CLEAN" == true ]]; then
+        if [[ -n "$(which makedepf90 2>/dev/null)" && "$NEKO_REBUILD" == true ]]; then
+            cp src/.depends src/.depends.bak
             cd $NEKO_DIR/src/ && make depend && cd $NEKO_DIR
+            if ! diff src/.depends src/.depends.bak > /dev/null; then
+                NEKO_REBUILD=true
+            fi
+            rm -f src/.depends.bak
         fi
 
-        if [ "$NEKO_CLEAN" == true ]; then
+        if [ "$NEKO_REBUILD" == true ]; then
             echo "Building and installing Neko, see logs for output"
             rm -f build.log check.log install.log
             [ "$NEKO_CLEAN" == true ] && make clean >> build.log
