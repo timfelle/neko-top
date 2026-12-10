@@ -38,7 +38,7 @@
 !! same perturbation, difference quotient and error as that check did.
 module fd_directions
   use num_types, only: rp, i8
-  use math, only: glsum, glmax, glmin, glamax, glimax, glsc2
+  use math, only: glsum, glmax, glmin, glamax, glimax, glsc2, abscmp
   use vector, only: vector_t
   use gather_scatter, only: gs_t, GS_OP_ADD
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -183,12 +183,14 @@ contains
   !> Select the copy the historical single-point check probed.
   !!
   !! The largest \f$|s_j|\f$ over the local copies, first index on a rank,
-  !! and among the ranks whose local maximum equals the global one, the
-  !! highest rank. The comparison is exact: the global maximum is one of the
-  !! local maxima, returned bit for bit by the reduction. The tie between
-  !! ranks is broken by an integer reduction, so it holds in any working
-  !! precision. This is the regression driver's rule; on one rank it is the
-  !! unit driver's `maxloc`.
+  !! and among the ranks whose local maximum equals the global one to within
+  !! `abscmp`, the highest rank. This is the regression driver's rule; on one
+  !! rank it is the unit driver's `maxloc`. The tolerance of `abscmp` is part
+  !! of the rule: mirror-image nodes on different ranks can hold maxima a few
+  !! units of round-off apart, and an exact comparison would then pick a
+  !! different node than the historical check. The highest tied rank is found
+  !! by an integer reduction, so the choice is unique in any working
+  !! precision.
   !!
   !! Collective: every rank must call this.
   !!
@@ -213,9 +215,7 @@ contains
     end if
     global_max = glamax(s, n)
 
-    ! The global maximum is never below a local one, so this is the exact
-    ! test local_max == global_max.
-    tie = n .gt. 0 .and. .not. (local_max .lt. global_max)
+    tie = n .gt. 0 .and. abscmp(local_max, global_max)
     candidate(1) = merge(pe_rank, -1, tie)
     owner = glimax(candidate, 1)
 
