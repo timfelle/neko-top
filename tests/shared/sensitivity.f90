@@ -727,9 +727,10 @@ contains
   !!    pairing has one sign;
   !!  * `local`: \f$e = 3\,\mathrm{tol}_\mathrm{local}\, s\f$ on the copies
   !!    of the `local` node only;
-  !!  * `orthogonal`: \f$e\f$ along `void` with its components along
-  !!    `gradient` and `local` removed, so that those two pairings do not
-  !!    change and `void` must catch it;
+  !!  * `orthogonal`: \f$e\f$ along `void` where the assembled sensitivity
+  !!    is non-zero, with its components along `gradient` and `local`
+  !!    removed, so that those two pairings do not change and `void` must
+  !!    catch it inside the design domain;
   !!  * `exterior`: \f$e\f$ along `void` where the assembled sensitivity is
   !!    exactly zero, as outside a design mask; no other direction moves
   !!    those nodes.
@@ -785,7 +786,12 @@ contains
        call fd_require_injection_direction(inject, settings, &
             FD_DIR_GRADIENT)
        call fd_require_injection_direction(inject, settings, FD_DIR_LOCAL)
-       e = dirs(FD_DIR_VOID)%d(1:n)
+       ! Only where the assembled sensitivity is non-zero: outside a design
+       ! mask the error would be an `exterior` one, which `void` catches
+       ! whatever its components along the other two directions.
+       do j = 1, n
+          if (abs(a(j)) .gt. 0.0_rp) e(j) = dirs(FD_DIR_VOID)%d(j)
+       end do
        call fd_remove_component(e, dirs(FD_DIR_GRADIENT)%d, n)
        ! `local` without its `gradient` component, so that removing it
        ! keeps e orthogonal to `gradient`.

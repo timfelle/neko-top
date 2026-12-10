@@ -336,13 +336,19 @@ fd_message_test(${inject_source}_inject_local_rejected ${inject_source}
     "NEKO_TOP_FD_INJECT=local"
     "FAILED on direction local")
 
-# orthogonal: an error along void with its components along gradient and
-# local removed. The pairings of gradient and local do not change, so both
+# orthogonal: an error along void inside the design domain, where the
+# sensitivity is non-zero, with its components along gradient and local
+# removed. The pairings of gradient and local do not change, so both must
 # stay green: this is the error that only a direction other than the gradient
-# can catch. solid moves only through the removed gradient component.
+# can catch, and a gradient or local failure would mean the components were
+# not removed. solid moves only through the removed gradient component.
 fd_message_test(${inject_source}_inject_orthogonal_rejected ${inject_source}
     "NEKO_TOP_FD_INJECT=orthogonal"
     "FAILED on direction void")
+set_tests_properties(${inject_source}_inject_orthogonal_rejected
+    PROPERTIES
+        FAIL_REGULAR_EXPRESSION "FAILED on direction (gradient|local)"
+)
 
 # exterior: an error along void where the mask makes the sensitivity zero.
 # gradient is zero there, local is the node of the largest sensitivity and
