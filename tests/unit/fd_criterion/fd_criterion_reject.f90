@@ -71,7 +71,7 @@ program fd_criterion_reject
      call params%initialize()
      call params%load_from_string('{"optimization":{"fd_test_order":' // &
           '1.0,"fd_test_order_tolerance":1.0}}')
-     call fd_read_strict_options(params, .false., opts)
+     call fd_read_strict_options(params, opts)
 
   case default
      print *, 'usage: fd_criterion_reject <1-4>'

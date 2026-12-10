@@ -66,9 +66,10 @@ add_dependencies(sensitivity_test_prepare sensitivity_prepare_script)
 # ============================================================================ #
 # Build the single driver executable
 add_executable(problem_tester_sensitivity_bin EXCLUDE_FROM_ALL
-    # fd_criterion is listed first: sensitivity uses it, and the Fortran
-    # module it defines has to exist by then.
+    # fd_criterion and fd_directions are listed first: sensitivity uses
+    # them, and the Fortran modules they define have to exist by then.
     ${SHARED_TEST_SOURCES}/fd_criterion.f90
+    ${SHARED_TEST_SOURCES}/fd_directions.f90
     ${SHARED_TEST_SOURCES}/sensitivity.f90
     ${SENSITIVITY_DRIVER}
 )
@@ -261,6 +262,28 @@ set_tests_properties(${case_name}_rejected
         LABELS "sensitivity;unit"
         ENVIRONMENT "NEKO_LOG_FILE=${case_name}.log"
         PASS_REGULAR_EXPRESSION "The computed sensitivity is identically zero"
+        TIMEOUT 300
+)
+
+# ============================================================================ #
+# The finite-difference check must fail on a wrong gradient. The test-only
+# hook NEKO_TOP_FD_INJECT=scale multiplies the sensitivity by 1 + 3 tol, which
+# moves the error of every direction whose pairing has one sign by three times
+# the bound. The test passes only if the check fails on both gradient and
+# local, the two directions that see a scale error at full size; a crash does
+# not match.
+set(case_name "unsteady_brinkman_dissipation_masked")
+add_test(NAME ${case_name}_inject_scale_rejected
+    COMMAND ${CMAKE_COMMAND} -E env NEKO_TOP_FD_INJECT=scale
+        $<TARGET_FILE:problem_tester_sensitivity_bin> ${case_name}.case
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+)
+set_tests_properties(${case_name}_inject_scale_rejected
+    PROPERTIES
+        LABELS "sensitivity;unit"
+        ENVIRONMENT "NEKO_LOG_FILE=${case_name}_inject_scale.log"
+        PASS_REGULAR_EXPRESSION
+            "FAILED on direction gradient.*FAILED on direction local"
         TIMEOUT 300
 )
 
