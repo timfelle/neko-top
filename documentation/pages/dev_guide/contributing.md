@@ -5,6 +5,9 @@ a topology optimization code based on the Neko library. As such, the guidelines
 for contributing to Neko-TOP are the same as those for contributing to Neko.
 Please refer to the documentation of [Neko](https://neko.cfd) for more details.
 
+AI coding agents find their guidance in `AGENTS.md` at the root of the
+repository and in the task skills under `.agents/skills/`.
+
 ## Checks for the Pull Request
 
 When a pull request is submitted, a series of continuous integration tests will
