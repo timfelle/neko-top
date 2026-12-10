@@ -272,16 +272,31 @@ set_tests_properties(${case_name}_rejected
 # the bound. The test passes only if the check fails on both gradient and
 # local, the two directions that see a scale error at full size; a crash does
 # not match.
-set(case_name "unsteady_brinkman_dissipation_masked")
-add_test(NAME ${case_name}_inject_scale_rejected
+#
+# It runs a renamed copy of the case in a directory of its own, with its own
+# checkpoint path, so that under a parallel ctest it shares no file with the
+# genuine test of the same case, and its rows go to a CSV of their own.
+set(inject_source "unsteady_brinkman_dissipation_masked")
+set(case_name "${inject_source}_inject_scale")
+set(inject_dir ${CMAKE_CURRENT_BINARY_DIR}/${case_name})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${CMAKE_CURRENT_SOURCE_DIR}/${inject_source}.case)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/${inject_source}.case inject_case)
+string(REPLACE "\"box.nmsh\"" "\"../box.nmsh\"" inject_case "${inject_case}")
+string(REPLACE "checkpoints_${inject_source}/" "checkpoints_${case_name}/"
+    inject_case "${inject_case}")
+file(MAKE_DIRECTORY ${inject_dir})
+file(WRITE ${inject_dir}/${case_name}.case "${inject_case}")
+
+add_test(NAME ${inject_source}_inject_scale_rejected
     COMMAND ${CMAKE_COMMAND} -E env NEKO_TOP_FD_INJECT=scale
         $<TARGET_FILE:problem_tester_sensitivity_bin> ${case_name}.case
-    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+    WORKING_DIRECTORY ${inject_dir}
 )
-set_tests_properties(${case_name}_inject_scale_rejected
+set_tests_properties(${inject_source}_inject_scale_rejected
     PROPERTIES
         LABELS "sensitivity;unit"
-        ENVIRONMENT "NEKO_LOG_FILE=${case_name}_inject_scale.log"
+        ENVIRONMENT "NEKO_LOG_FILE=${case_name}.log"
         PASS_REGULAR_EXPRESSION
             "FAILED on direction gradient.*FAILED on direction local"
         TIMEOUT 300

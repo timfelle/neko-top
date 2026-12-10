@@ -12,7 +12,8 @@
 !! **Per direction.** With \f$q(h) = (F(x + h d) - F_0)/h\f$ and the pairing
 !! \f$D = \sum_j s_j d_j\f$, the error at a step is \f$(q(h) - D)/N\f$, with
 !! \f$N\f$ the normaliser of `fd_directions` (\f$|D|\f$ when every term of
-!! the pairing has one sign). The error is written for every step, with its
+!! the pairing has one sign), except for `local`, which keeps the historical
+!! \f$\max(|D|, \epsilon)\f$. The error is written for every step, with its
 !! two-point and three-point Richardson extrapolations to zero step. Signs
 !! follow the reporting convention of `fd_directions`, under which the
 !! `local` rows are those of the historical check.
@@ -153,6 +154,12 @@ module sensitivity
   !! on the side of 0.5 it starts from, so a step of at most 0.5 keeps the
   !! design inside its bounds.
   real(kind=rp), parameter :: fd_max_step = 0.5_rp
+
+  !> Fraction of the largest sensitivity below which the pairing of `local`
+  !! is degenerate, as in the historical single-point check: its error is
+  !! then normalised by a guard, and the first-order assertion is made
+  !! whatever the strict criterion says.
+  real(kind=rp), parameter :: fd_sensitivity_floor = 1e-10_rp
 
 contains
 
@@ -376,8 +383,10 @@ contains
        call neko_error(name // ': a step is larger than 0.5, which can ' // &
             'take the design outside [0, 1].')
     end if
+    ! The quotient, as `fd_richardson` computes it, so that every ladder
+    ! accepted here is extrapolated there.
     do k = 1, size(steps) - 1
-       if (steps(k) .lt. fd_min_richardson_ratio * steps(k + 1)) then
+       if (steps(k) / steps(k + 1) .lt. fd_min_richardson_ratio) then
           call neko_error(name // ': two steps are closer than a ratio ' // &
                'of 1.3, too close to extrapolate between.')
        end if
@@ -807,8 +816,9 @@ contains
     real(kind=rp), allocatable :: extrap2(:, :), extrap3(:, :)
     integer :: n_steps(FD_N_DIRECTIONS)
     real(kind=rp) :: f0, f, s_max, c_g, restored
-    integer :: n, k, ip, i_write, n_max, last
-    logical :: passed(FD_N_DIRECTIONS), any_failed
+    integer :: n, k, ip, i_write, n_max, last, guard_k
+    logical :: passed(FD_N_DIRECTIONS), any_failed, degenerate
+    character(len=512) :: guard_message
 
     n = des%size()
     if (sensitivities%size() .lt. n) then
@@ -901,9 +911,14 @@ contains
     extrap3 = 0.0_rp
     n_steps = 0
 
+    ! A guard that fails stops the sweeps; the rows and verdicts gathered
+    ! so far are written before the error is raised. `f` is a global value,
+    ! so every rank takes the same branch.
     i_write = 0
     last = 0
-    do k = 1, FD_N_DIRECTIONS
+    guard_k = 0
+    guard_message = ''
+    sweeps: do k = 1, FD_N_DIRECTIONS
        if (.not. settings%use_direction(k)) cycle
        last = k
        if (k .eq. FD_DIR_LOCAL) then
@@ -921,12 +936,18 @@ contains
                constraint_index, i_write, constraint_vec, f)
           values(ip, k) = f
           if (.not. ieee_is_finite(f)) then
-             call neko_error('The functional is not finite after a step ' // &
-                  'along the direction ' // trim(fd_direction_names(k)))
+             guard_message = 'The functional is not finite after a step ' &
+                  // 'along the direction ' // trim(fd_direction_names(k))
+          else if (ip .eq. 1) then
+             ! The largest step comes first: if it leaves F unchanged, none
+             ! reaches it.
+             call fd_response_message(f0, f, steps(ip, k), guard_message)
           end if
-          ! The largest step comes first: if it leaves F unchanged, none
-          ! reaches it.
-          if (ip .eq. 1) call fd_require_response(f0, f, steps(ip, k))
+          if (len_trim(guard_message) .gt. 0) then
+             guard_k = k
+             n_steps(k) = ip - 1
+             exit sweeps
+          end if
 
           ! Signed step and difference quotient of the reporting convention.
           errors(ip, k) = ((f - f0) / (dirs(k)%sign * steps(ip, k)) - &
@@ -938,7 +959,7 @@ contains
                   errors(ip, k)
           end if
        end do
-    end do
+    end do sweeps
 
     ! Restore the unperturbed design, so that the next target starts from
     ! the baseline. The zero-step solve doubles as a reproducibility check;
@@ -979,14 +1000,24 @@ contains
     call fd_write_rows(file_name, suffix, settings%use_direction, dirs, &
          n_steps, steps, values, errors, extrap2, extrap3, f0)
 
+    ! A direction whose sweep a guard stopped, and those after it, are not
+    ! judged: the guard's error below is their verdict.
     any_failed = .false.
     do k = 1, FD_N_DIRECTIONS
        if (.not. settings%use_direction(k)) cycle
+       if (guard_k .gt. 0 .and. k .ge. guard_k) exit
+       ! The historical floor of the single-point check, below which its
+       ! relative error was not relative and its first-order assertion was
+       ! made whatever the strict criterion said.
+       degenerate = k .eq. FD_DIR_LOCAL .and. abs(dirs(k)%pairing) .le. &
+            max(NEKO_EPS, fd_sensitivity_floor * s_max)
        call fd_judge_direction(dirs(k), settings, steps(1:n_steps(k), k), &
             errors(1:n_steps(k), k), extrap2(n_steps(k), k), &
-            extrap3(n_steps(k), k), file_name, suffix, passed(k))
+            extrap3(n_steps(k), k), degenerate, file_name, suffix, passed(k))
        if (.not. passed(k)) any_failed = .true.
     end do
+
+    if (guard_k .gt. 0) call neko_error(trim(guard_message))
 
     if (any_failed) then
        call neko_error('Finite difference estimate does not match ' // &
@@ -1120,6 +1151,11 @@ contains
     call fd_pairing(s, dir%d, n, dir%pairing, dir%abs_pairing)
     if (dir%id .eq. FD_DIR_VOID .or. dir%id .eq. FD_DIR_SOLID) then
        dir%scale = max(dir%abs_pairing, s_max)
+    else if (dir%id .eq. FD_DIR_LOCAL) then
+       ! The historical single-point check divided by |D|, guarded. S equals
+       ! |D| only when every copy of the node has a sensitivity of the same
+       ! sign; otherwise S is larger and would shrink the error.
+       dir%scale = max(abs(dir%pairing), NEKO_EPS)
     else
        dir%scale = dir%abs_pairing
     end if
@@ -1250,15 +1286,19 @@ contains
   !! @param errors The first-order errors.
   !! @param extrap2 The two-point extrapolated error at the smallest step.
   !! @param extrap3 The three-point extrapolated error at the smallest step.
+  !! @param degenerate True when the pairing of `local` is below the
+  !!        historical floor; the first-order error is then asserted, as the
+  !!        historical check did, and the strict criterion only reports.
   !! @param file_name The case file name.
   !! @param suffix Suffix of the verdict file name.
   !! @param passed True if the direction passed.
   subroutine fd_judge_direction(dir, settings, steps, errors, extrap2, &
-       extrap3, file_name, suffix, passed)
+       extrap3, degenerate, file_name, suffix, passed)
     type(fd_direction_t), intent(in) :: dir
     type(fd_settings_t), intent(in) :: settings
     real(kind=rp), intent(in) :: steps(:), errors(:)
     real(kind=rp), intent(in) :: extrap2, extrap3
+    logical, intent(in) :: degenerate
     character(len=*), intent(in) :: file_name, suffix
     logical, intent(out) :: passed
 
@@ -1266,6 +1306,8 @@ contains
     character(len=8) :: name
     real(kind=rp) :: tol, first_order
     integer :: m, write_status(1)
+    logical :: held
+    character(len=256) :: reason
 
     name = fd_direction_names(dir%id)
     tol = settings%tolerance
@@ -1273,10 +1315,32 @@ contains
     m = size(steps)
     first_order = errors(m)
 
-    if (settings%strict%enabled) then
+    ! The historical assertion on a degenerate `local`.
+    held = abs(first_order) .le. tol
+    reason = 'an asserted error exceeds the tolerance.'
+    if (degenerate) reason = 'the first-order error exceeds the tolerance.'
+
+    if (.not. settings%strict%enabled) then
+       ! Negated `.le.`, so that a NaN fails.
+       passed = abs(extrap2) .le. tol
+       if (m .ge. 3) passed = passed .and. abs(extrap3) .le. tol
+       if (dir%id .eq. FD_DIR_LOCAL) passed = passed .and. held
+       if (pe_rank .eq. 0) then
+          write(*, '(A,A8,A,ES12.4,A,ES12.4,A,ES12.4,A,ES10.2)') &
+               ' FD verdict: ', name, ' extrapolated', extrap2, &
+               '  three-point', extrap3, '  first-order', first_order, &
+               '  tolerance', tol
+       end if
+    else if (.not. all(ieee_is_finite(errors))) then
+       ! fd_evaluate would stop the run before the later verdicts.
+       passed = .false.
+       reason = 'an error of the sweep is not finite.'
+    else
        call fd_evaluate(dir%sign * steps, errors, tol, settings%strict, &
-            verdict)
+            verdict, degenerate)
        passed = verdict%passed
+       if (degenerate) passed = held
+       if (.not. degenerate) reason = fd_strict_failure(verdict)
        write_status(1) = 0
        if (pe_rank .eq. 0) then
           write(*, '(A,A)') ' FD strict: direction ', trim(name)
@@ -1288,27 +1352,15 @@ contains
           call neko_error('Could not open the strict-verdict CSV for ' // &
                'this case for writing')
        end if
-       if (pe_rank .eq. 0 .and. .not. passed) then
-          write(*, '(A,A,A,A)') ' FD check FAILED on direction ', &
-               trim(name), ': ', trim(fd_strict_failure(verdict))
-       end if
-    else
-       ! Negated `.le.`, so that a NaN fails.
-       passed = abs(extrap2) .le. tol
-       if (m .ge. 3) passed = passed .and. abs(extrap3) .le. tol
-       if (dir%id .eq. FD_DIR_LOCAL) then
-          passed = passed .and. abs(first_order) .le. tol
-       end if
-       if (pe_rank .eq. 0) then
-          write(*, '(A,A8,A,ES12.4,A,ES12.4,A,ES12.4,A,ES10.2)') &
-               ' FD verdict: ', name, ' extrapolated', extrap2, &
-               '  three-point', extrap3, '  first-order', first_order, &
-               '  tolerance', tol
-          if (.not. passed) then
-             write(*, '(A,A,A)') ' FD check FAILED on direction ', &
-                  trim(name), ': an asserted error exceeds the tolerance.'
-          end if
-       end if
+    end if
+
+    if (pe_rank .eq. 0 .and. degenerate) then
+       write(*, '(A)') ' FD verdict: the local pairing is below the ' // &
+            'historical floor.'
+    end if
+    if (pe_rank .eq. 0 .and. .not. passed) then
+       write(*, '(A,A,A,A)') ' FD check FAILED on direction ', trim(name), &
+            ': ', trim(reason)
     end if
 
   end subroutine fd_judge_direction
@@ -1615,19 +1667,37 @@ contains
   !! @param perturb The largest perturbation.
   subroutine fd_require_response(value, perturbed_value, perturb)
     real(kind=rp), intent(in) :: value, perturbed_value, perturb
+    character(len=512) :: message
+
+    call fd_response_message(value, perturbed_value, perturb, message)
+    if (len_trim(message) .gt. 0) call neko_error(trim(message))
+
+  end subroutine fd_require_response
+
+  !> The error `fd_require_response` raises, or blank if it raises none.
+  !!
+  !! @param value The functional at the unperturbed design.
+  !! @param perturbed_value The functional at the largest perturbation.
+  !! @param perturb The largest perturbation.
+  !! @param message The error message, blank when the functional responds.
+  subroutine fd_response_message(value, perturbed_value, perturb, message)
+    real(kind=rp), intent(in) :: value, perturbed_value, perturb
+    character(len=*), intent(out) :: message
     character(len=16) :: change_str, perturb_str
 
+    message = ''
     if (abs(perturbed_value - value) .gt. &
          10.0_rp * NEKO_EPS * max(abs(value), abs(perturbed_value))) return
 
     write(change_str, '(ES12.4)') perturbed_value - value
     write(perturb_str, '(ES12.4)') perturb
-    call neko_error('The functional changed by ' // &
+    message = 'The functional changed by ' // &
          trim(adjustl(change_str)) // ' under the largest perturbation (' // &
          trim(adjustl(perturb_str)) // '), within round-off of its value, ' // &
          'so the perturbation did not reach it and the finite-difference ' // &
          'check has nothing to test. Check that the direction moves ' // &
-         'design variables inside the design domain.')
-  end subroutine fd_require_response
+         'design variables inside the design domain.'
+
+  end subroutine fd_response_message
 
 end module sensitivity

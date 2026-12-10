@@ -69,7 +69,8 @@
 !! be distinct (a repeated magnitude is one measurement counted twice, and
 !! adds plateau length at zero spread).
 module fd_criterion
-  use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_nan, ieee_value, &
+       ieee_quiet_nan
   use num_types, only: rp
   use math, only: NEKO_EPS
   use utils, only: neko_error
@@ -895,7 +896,9 @@ contains
   !! \f$e(h) = C + A h + B h^2\f$ it returns \f$C - r B h_2^2\f$, with
   !! \f$r = h_1/h_2\f$, so the first-order truncation is removed exactly.
   !! Two points closer in magnitude than `fd_min_richardson_ratio` are not
-  !! extrapolated between, and the error at the smaller step is returned.
+  !! extrapolated between, and a NaN is returned, which fails every
+  !! assertion it reaches. `fd_check_ladder` refuses such a ladder with the
+  !! same test, so a checked ladder never gets here.
   !!
   !! @param h1 The larger step.
   !! @param h2 The smaller step.
@@ -911,7 +914,7 @@ contains
 
     call fd_richardson([abs(h1), abs(h2)], [e1, e2], 1, 1.0_rp, c_hat, ok, &
          ratio)
-    if (.not. ok) c_hat = e2
+    if (.not. ok) c_hat = ieee_value(c_hat, ieee_quiet_nan)
 
   end function fd_extrapolate_two
 
