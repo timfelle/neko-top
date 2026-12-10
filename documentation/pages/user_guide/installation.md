@@ -33,6 +33,9 @@ Neko library and the Neko-TOP library. The system dependencies are:
 8. A BLAS/LAPACK library
 9. Autotools
 10. PKG-Config
+11. rsync (used by `run.sh`)
+12. Python 3 (used by the `prepare.sh` mesh scripts of some examples and
+    tests)
 
 ### External libraries {#installation-external}
 

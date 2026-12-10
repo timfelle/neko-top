@@ -33,10 +33,14 @@ passes the test suite.
   the build locally; rely on CI in that case.
 - The pull request should adhere to the code style guidelines.  
   The flint tool can be used to check the code style. This can be done
-  by executing `flint -R flinter_rc.yml [sources/ | examples/ | tests/]` in the root directory of the
-  repository. Please note that the flint tool is not included in the
-  repository. It can be installed by executing `pip install flint` in the
-  terminal.
+  by executing `flint score <directory> -d 10 -r flinter_rc.yml` for each of
+  `sources/`, `examples/` and `tests/` in the root directory of the
+  repository, which is what the linting workflow does (when Fortran files
+  change, the pull request must not score lower than its base). Please note
+  that the flint tool is not included in the repository. It is the `flinter`
+  package, installed with
+  `pip install -r .github/actions/flint/requirements-flint.txt`; run it with
+  `PYTHONPATH=.github/actions/flint/compat` set, as the workflow does.
 
 ### Formatting and Linting Tools
 

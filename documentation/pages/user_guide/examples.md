@@ -124,6 +124,12 @@ are required:
 - The example may contain any number of case files, but if there is no `run.sh`
   script, all of them should be placed in the same subfolder of the example.
   Otherwise, each folder containing a case file will be considered an example.
+- The folder needs its own `CMakeLists.txt` (see
+  [advanced example setups](@ref examples-advanced)), and the folder must be
+  registered with an `add_subdirectory(${EXAMPLES_DIR}/<name>)` line in
+  `examples/CMakeLists.txt`. Without it no driver is built for the example, and
+  `run.sh` falls back to the plain Neko executable, which does not know the
+  Neko-TOP types.
 
 ## Case files and meshes. {#examples-data}
 

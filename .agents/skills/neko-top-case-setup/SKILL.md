@@ -28,8 +28,9 @@ win and this skill should be updated.
   simulation component used by steady problems.
 - `documentation/pages/user_guide/examples.md`: how `run.sh` and the
   `examples/` folder work.
-- The factory files list the accepted `type` strings (the `KNOWN_TYPES`
-  array in each): `sources/design/design_factory.f90`,
+- The factory files list the accepted `type` strings in a `KNOWN_TYPES`
+  array (`MAPPING_KNOWN_TYPES` in the mapping factory):
+  `sources/design/design_factory.f90`,
   `sources/mapping_functions/mapping_fctry.f90`,
   `sources/problem/objectives/objective_factory.f90`,
   `sources/problem/constraints/constraint_factory.f90`,
@@ -57,10 +58,15 @@ A case file is one JSON file with two top-level blocks next to `version`:
 ## Workflow
 
 1. Start from an existing example rather than from scratch. Read
-   `examples/examples.md`, then the example's `readme.md`.
+   `documentation/pages/user_guide/examples.md`, then the example's
+   `readme.md`.
    `examples/rugby_ball/rugby_ball.case` is a compact steady Brinkman case
    with a PDE filter and RAMP mapping; `examples/unsteady_mixer/` has
-   unsteady cases. Ask the user which is closest when unclear.
+   unsteady cases. Ask the user which is closest when unclear. A new
+   example is a new folder: copy the sibling's `CMakeLists.txt` (for the
+   `topopt` driver: `set(DRIVER_TYPE "topopt")` and `build_example(...)`),
+   add `add_subdirectory(${EXAMPLES_DIR}/<name>)` to `examples/CMakeLists.txt`,
+   and do not copy the built `neko` file (gitignored) from the sibling.
 2. Ask for missing physics (Reynolds number, boundary zones, volume limit,
    mesh) instead of guessing, and state every assumption made.
 3. Change only what the user asked for. Keep `type` strings exactly as
@@ -76,7 +82,10 @@ A case file is one JSON file with two top-level blocks next to `version`:
 6. Meshes: examples with a `prepare.sh` generate their own mesh with it
    (Neko's `genmeshbox`); `run.sh` also links the `data/` and `data_local/`
    folders. `.nmsh` meshes are linked, not copied.
-7. Pretty-format the JSON and name the case after its folder.
+7. Pretty-format the JSON and name the case after its folder. Case files are
+   read leniently: some files in the repository fail `python3 -m json.tool`
+   (`//` comments in `tests/` cases, a trailing comma in one example). Write
+   strict JSON anyway, and judge validity by a short run.
 
 ## Validation
 
@@ -87,20 +96,56 @@ schemas, if its checkout has them (`$NEKO_DIR/doc/schemas/`), cover only the
 
 ## Running
 
-- Build first (`neko-top-build-test`). `./run.sh <name>` matches a folder or
-  case-file name under `examples/`, builds the `Examples` target from
-  `build/`, stages the example in `logs/<name>/`, runs it, and moves the
-  output to `results/<name>/`. `./run.sh -h` lists the `.case` files it finds.
-- `-p N` sets the number of MPI ranks (or `NPROCS=N`), `-r` reruns an
-  example that already has results, `--dry-run` prepares without running.
+- Build first (`neko-top-build-test`). `run.sh` needs `rsync` (it stages and
+  collects files with it; without it `prepare.sh` is not staged, so an
+  example that generates its mesh fails on the missing mesh) and `python3`
+  (the `prepare.sh` of the rugby-ball examples). It rebuilds the `Examples`
+  target (every example) only if `build/` exists, with unlimited
+  parallelism; to limit that, build the target yourself first (`cmake
+  --build build --target Examples --parallel <N>`).
+- `./run.sh <name>`: `<name>` is a folder under `examples/` (runs every case
+  file in it), or `<folder>/<case-file-stem>`; a bare case-file name matches
+  only files directly in `examples/`. An unmatched name prints `No examples
+  found.` and **exits 0**. `./run.sh -h` lists `.case` files found under the
+  current directory, which is not what a name can match (only `examples/`).
+- `-p N` (or `NPROCS=N`) sets the MPI ranks, `-r` reruns an example that has
+  results, `--dry-run` prepares without running. `-p` only reaches the
+  `mpirun` branch of `scripts/functions.sh` (`run`); where `srun` exists it
+  is used instead. Without `-p`, `mpirun` gets one rank per listed GPU
+  (`CUDA_VISIBLE_DEVICES`) or else per physical core of the machine: pass
+  `-p` for a small case.
 - The `topopt` driver (`sources/drivers/topopt.f90`) takes the case file as
   its first argument and stops with `Missing parameter file` without one.
   Examples select it with `DRIVER_TYPE "topopt"` in their `CMakeLists.txt`.
+  If a run stops with `Type steady does not exist for simulation component`,
+  the plain Neko driver ran: the example is not registered in
+  `examples/CMakeLists.txt` (or `build/` was missing), so `run.sh` fell back
+  to `$NEKO_DIR/bin/neko`.
 - For a quick check, shorten the case (`case.time.end_time`,
   `optimization.solver.max_iterations`) before running the full one.
 
+### Reading the outcome
+
+- `run.sh` ends with a status table, one line per example, and exits 1 if
+  any line is `Error:`. `Error:` means `logs/<name>/error.log` is not empty:
+  any text a rank writes to stderr counts, harmless warnings included, and
+  the output then stays in `logs/<name>/` (`logs/<folder>/<case>/` when a
+  folder has several case files) instead of moving to `results/<name>/`.
+  Read that `error.log` first; the table also prints its error message.
+- `run.sh` can also exit 37 without a table (the "recoverable error" branch
+  of `scripts/functions.sh`); the cause is again in that `error.log`.
+- `Complete:` printed while queueing means `results/<name>/` already existed
+  and the example was skipped. A rerun over existing results needs `-r`.
+- A completed run: `Complete:` in the status table, exit 0, empty
+  `output.log` and `error.log` in `logs/<name>/`, and in `results/<name>/`
+  the Neko log `<case>.log` ending in `Normal end.` (what `status.sh`
+  tests), `optimization_data.csv` with one row per optimiser iteration
+  (iteration 0 is the initial design), each `.nek5000` series in a
+  subfolder, and `output.log` with the `Starting iteration N` lines.
+
 ## Completion checks
 
-- The case file is valid JSON and every `type` is in a `KNOWN_TYPES` list.
-- A shortened run started and the log shows the optimiser iterating.
+- Every `type` is in a `KNOWN_TYPES` list and the file is valid JSON.
+- A shortened run reached `Complete:` as described above, with the changed
+  option visible in its results (for example `optimization_data.csv`).
 - Say clearly which of these were not run and why.
