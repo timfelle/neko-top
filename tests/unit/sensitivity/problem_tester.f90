@@ -20,7 +20,7 @@ program problem_tester
   use matrix, only: matrix_t
   use math, only: abscmp
   use sensitivity, only: compute_sensitivity, fd_read_targets, &
-       fd_target_t, fd_settings_t, fd_apply_injection
+       fd_target_t, fd_settings_t
   use logger, only: neko_log, LOG_SIZE
   use continuation_scheduler, only: nekotop_continuation
   implicit none
@@ -190,7 +190,6 @@ program problem_tester
   ! number of ranks.
 
   do it = 1, n_targets
-     call fd_apply_injection(target_sensitivities(it), settings%tolerance)
      call compute_sensitivity(prob, sim, des, target_sensitivities(it), &
           settings, trim(parameter_file), targets(it)%is_objective, &
           sim%fluid%gs_Xh, targets(it)%constraint_index, &

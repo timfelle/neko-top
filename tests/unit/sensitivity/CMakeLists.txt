@@ -266,41 +266,155 @@ set_tests_properties(${case_name}_rejected
 )
 
 # ============================================================================ #
-# The finite-difference check must fail on a wrong gradient. The test-only
-# hook NEKO_TOP_FD_INJECT=scale multiplies the sensitivity by 1 + 3 tol, which
-# moves the error of every direction whose pairing has one sign by three times
-# the bound. The test passes only if the check fails on both gradient and
-# local, the two directions that see a scale error at full size; a crash does
-# not match.
+# Tests that run a case under a changed setting and pass only on the message
+# the run must stop with; a crash does not match. Each runs a renamed copy of
+# its case in a directory of its own, with its own checkpoint path, so that
+# under a parallel ctest it shares no file with the genuine test of the same
+# case, and its rows go to a CSV of their own.
 #
-# It runs a renamed copy of the case in a directory of its own, with its own
-# checkpoint path, so that under a parallel ctest it shares no file with the
-# genuine test of the same case, and its rows go to a CSV of their own.
-set(inject_source "unsteady_brinkman_dissipation_masked")
-set(case_name "${inject_source}_inject_scale")
-set(inject_dir ${CMAKE_CURRENT_BINARY_DIR}/${case_name})
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    ${CMAKE_CURRENT_SOURCE_DIR}/${inject_source}.case)
-file(READ ${CMAKE_CURRENT_SOURCE_DIR}/${inject_source}.case inject_case)
-string(REPLACE "\"box.nmsh\"" "\"../box.nmsh\"" inject_case "${inject_case}")
-string(REPLACE "checkpoints_${inject_source}/" "checkpoints_${case_name}/"
-    inject_case "${inject_case}")
-file(MAKE_DIRECTORY ${inject_dir})
-file(WRITE ${inject_dir}/${case_name}.case "${inject_case}")
+# fd_message_test(<test> <source case> <env> <pass regex> [<from> <to>]...)
+# writes <test>/<test>.case from <source case> with each <from> replaced by
+# its <to>, and fails the configuration if a <from> is not in the case. <env>
+# is a list of VAR=value, empty for none.
+function(fd_message_test test_name source env regex)
+    set(test_dir ${CMAKE_CURRENT_BINARY_DIR}/${test_name})
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        ${CMAKE_CURRENT_SOURCE_DIR}/${source}.case)
+    file(READ ${CMAKE_CURRENT_SOURCE_DIR}/${source}.case case_text)
+    string(REPLACE "\"box.nmsh\"" "\"../box.nmsh\"" case_text "${case_text}")
+    string(REPLACE "checkpoints_${source}/" "checkpoints_${test_name}/"
+        case_text "${case_text}")
+    # Quoted, so that an empty <to> is kept as an element.
+    set(edits "${ARGN}")
+    while(edits)
+        list(POP_FRONT edits from to)
+        string(FIND "${case_text}" "${from}" found)
+        if (found EQUAL -1)
+            message(FATAL_ERROR "${test_name}: '${from}' is not in ${source}")
+        endif()
+        string(REPLACE "${from}" "${to}" case_text "${case_text}")
+    endwhile()
+    file(MAKE_DIRECTORY ${test_dir})
+    file(WRITE ${test_dir}/${test_name}.case "${case_text}")
 
-add_test(NAME ${inject_source}_inject_scale_rejected
-    COMMAND ${CMAKE_COMMAND} -E env NEKO_TOP_FD_INJECT=scale
-        $<TARGET_FILE:problem_tester_sensitivity_bin> ${case_name}.case
-    WORKING_DIRECTORY ${inject_dir}
-)
-set_tests_properties(${inject_source}_inject_scale_rejected
+    add_test(NAME ${test_name}
+        COMMAND ${CMAKE_COMMAND} -E env ${env}
+            $<TARGET_FILE:problem_tester_sensitivity_bin> ${test_name}.case
+        WORKING_DIRECTORY ${test_dir}
+    )
+    set_tests_properties(${test_name}
+        PROPERTIES
+            LABELS "sensitivity;unit"
+            ENVIRONMENT "NEKO_LOG_FILE=${test_name}.log"
+            PASS_REGULAR_EXPRESSION "${regex}"
+            TIMEOUT 300
+    )
+endfunction()
+
+# ============================================================================ #
+# The finite-difference check must fail on a wrong gradient. The test-only
+# hook NEKO_TOP_FD_INJECT adds an error to the sensitivity after the
+# directions are built, sized to three times the bound on the direction it is
+# aimed at, and the log prints how far it moved each pairing (see
+# fd_apply_injection in tests/shared/sensitivity.f90). Each test asserts only
+# the failure of the direction the error is aimed at, except the strict one at
+# the end. The masked case's own errors are below 2e-5 against its bound of
+# 1e-4, so an injected 3e-4 stands out.
+set(inject_source "unsteady_brinkman_dissipation_masked")
+
+# scale: the sensitivity times 1 + 3 tol. gradient and local see the error at
+# full size; void and solid fail too on this case, but are not asserted.
+fd_message_test(${inject_source}_inject_scale_rejected ${inject_source}
+    "NEKO_TOP_FD_INJECT=scale"
+    "FAILED on direction gradient.*FAILED on direction local")
+
+# local: the sensitivity of the local node alone times 1 + 3 tol_local. A
+# single node is a negligible part of the gradient pairing, so gradient stays
+# green; void or solid, whichever side the node is on, moves by up to 3 tol
+# and may fail as well.
+fd_message_test(${inject_source}_inject_local_rejected ${inject_source}
+    "NEKO_TOP_FD_INJECT=local"
+    "FAILED on direction local")
+
+# orthogonal: an error along void with its components along gradient and
+# local removed. The pairings of gradient and local do not change, so both
+# stay green: this is the error that only a direction other than the gradient
+# can catch. solid moves only through the removed gradient component.
+fd_message_test(${inject_source}_inject_orthogonal_rejected ${inject_source}
+    "NEKO_TOP_FD_INJECT=orthogonal"
+    "FAILED on direction void")
+
+# exterior: an error along void where the mask makes the sensitivity zero.
+# gradient is zero there, local is the node of the largest sensitivity and
+# solid is on the other side of the design, so only void sees it.
+fd_message_test(${inject_source}_inject_exterior_rejected ${inject_source}
+    "NEKO_TOP_FD_INJECT=exterior"
+    "FAILED on direction void")
+
+# The same exterior error on a strict case: the strict verdict must fail on
+# void, and on void alone, since no other direction moves those nodes.
+fd_message_test(volume_inject_exterior_rejected volume
+    "NEKO_TOP_FD_INJECT=exterior"
+    "FAILED on direction void")
+set_tests_properties(volume_inject_exterior_rejected
     PROPERTIES
-        LABELS "sensitivity;unit"
-        ENVIRONMENT "NEKO_LOG_FILE=${case_name}.log"
-        PASS_REGULAR_EXPRESSION
-            "FAILED on direction gradient.*FAILED on direction local"
-        TIMEOUT 300
+        FAIL_REGULAR_EXPRESSION "FAILED on direction (solid|gradient|local)"
 )
+
+# ============================================================================ #
+# Settings the check must refuse, each before the first perturbed solve. The
+# first group stops while the settings are read, before the simulation is set
+# up, so each takes about a second.
+set(error_source "unsteady_brinkman_dissipation_masked")
+set(error_tolerance "\"fd_test_tolerance\": 1.0e-4,")
+
+fd_message_test(fd_removed_key_rejected ${error_source} ""
+    "optimization\\.fd_test_central_difference is no longer supported"
+    "${error_tolerance}"
+    "\"fd_test_central_difference\": true, ${error_tolerance}")
+fd_message_test(fd_removed_environment_rejected ${error_source}
+    "NEKO_TOP_FD_PROBE_INDEX=3"
+    "NEKO_TOP_FD_PROBE_INDEX is no longer supported")
+fd_message_test(fd_missing_tolerance_rejected ${error_source} ""
+    "optimization\\.fd_test_tolerance is missing"
+    "${error_tolerance}" "")
+fd_message_test(fd_step_above_half_rejected ${error_source}
+    "NEKO_TOP_FD_PERTURBATIONS=0.6,1e-1"
+    "a step is larger than 0\\.5")
+fd_message_test(fd_step_not_positive_rejected ${error_source}
+    "NEKO_TOP_FD_GLOBAL_PERTURBATIONS=1e-2,0"
+    "every step must be a positive magnitude")
+fd_message_test(fd_step_ratio_rejected ${error_source}
+    "NEKO_TOP_FD_PERTURBATIONS=1e-2,9e-3"
+    "two steps are closer than a ratio of 1\\.3")
+fd_message_test(fd_unknown_direction_rejected ${error_source} ""
+    "unknown direction \"sideways\""
+    "${error_tolerance}"
+    "\"fd_test_directions\": [\"void\", \"sideways\"], ${error_tolerance}")
+fd_message_test(fd_repeated_direction_rejected ${error_source} ""
+    "lists \"void\" twice"
+    "${error_tolerance}"
+    "\"fd_test_directions\": [\"void\", \"void\"], ${error_tolerance}")
+fd_message_test(fd_no_direction_rejected ${error_source} ""
+    "optimization\\.fd_test_directions is empty"
+    "${error_tolerance}"
+    "\"fd_test_directions\": [], ${error_tolerance}")
+
+# volume is strict: a three-step global ladder leaves fewer than the two
+# order ratios the criterion needs.
+fd_message_test(fd_strict_ladder_too_short_rejected volume
+    "NEKO_TOP_FD_GLOBAL_PERTURBATIONS=1e-2,1e-3,1e-4"
+    "fd_test_global_perturbations is too short for the strict criterion")
+
+# These two stop after the adjoint solve of the volume case, about four
+# seconds: a design with no part above 0.5 gives solid nothing to move, and
+# an injection the hook does not know is refused.
+fd_message_test(fd_empty_support_rejected volume ""
+    "The direction solid has an empty support"
+    "\"zone_value\": 1.0," "\"zone_value\": 0.0,")
+fd_message_test(fd_unknown_injection_rejected volume
+    "NEKO_TOP_FD_INJECT=sideways"
+    "NEKO_TOP_FD_INJECT=\"sideways\" is not a known injection")
 
 # ============================================================================ #
 # The strict_convergence key of the adjoint scalar. Each case caps the adjoint

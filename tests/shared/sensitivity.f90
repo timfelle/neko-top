@@ -59,7 +59,7 @@ module sensitivity
   use design, only: design_t
   use utils, only: neko_error
   use num_types, only: rp, i8
-  use math, only: NEKO_EPS, glsum, glmin, glmax, glimax, glamax
+  use math, only: NEKO_EPS, glsum, glmin, glmax, glimax, glamax, glsc2
   use vector, only: vector_t
   use neko_config, only: NEKO_BCKND_DEVICE
   use problem, only : problem_t
@@ -83,7 +83,7 @@ module sensitivity
 
   public :: fd_target_t, fd_settings_t, fd_read_targets, &
        fd_read_strict_options, compute_sensitivity, evaluate_perturbed, &
-       fd_apply_injection, fd_require_sensitivity, fd_require_response
+       fd_require_sensitivity, fd_require_response
 
   !> One thing a finite-difference driver checks: either the weighted total
   !! of every objective, or one individual constraint.
@@ -716,68 +716,202 @@ contains
 
   end subroutine fd_name_targets
 
-  !> Apply a test-only error to the sensitivity, if one is requested.
+  !> Add a test-only error to the sensitivity, if one is requested, and pair
+  !! the directions with the result.
   !!
-  !! `NEKO_TOP_FD_INJECT=scale` multiplies the sensitivity by
-  !! \f$1 + 3\,\mathrm{tol}\f$, which moves the error of every direction whose
-  !! pairing has one sign by three times the bound. It exists so that a test
-  !! can show the check failing on a wrong gradient, and announces itself
-  !! loudly so that it is never mistaken for a real result.
+  !! Applied after the directions are built, so that the directions are
+  !! those of the true sensitivity and the error is seen only through the
+  !! pairings. `NEKO_TOP_FD_INJECT` selects the error \f$e\f$; each is sized
+  !! to three times the bound on the direction it is aimed at:
+  !!  * `scale`: \f$e = 3\,\mathrm{tol}\, s\f$, seen by every direction whose
+  !!    pairing has one sign;
+  !!  * `local`: \f$e = 3\,\mathrm{tol}_\mathrm{local}\, s\f$ on the copies
+  !!    of the `local` node only;
+  !!  * `orthogonal`: \f$e\f$ along `void` with its components along
+  !!    `gradient` and `local` removed, so that those two pairings do not
+  !!    change and `void` must catch it;
+  !!  * `exterior`: \f$e\f$ along `void` where the assembled sensitivity is
+  !!    exactly zero, as outside a design mask; no other direction moves
+  !!    those nodes.
+  !! The change of every pairing, relative to its normaliser, is printed. It
+  !! exists so that a test can show the check failing on a wrong gradient,
+  !! and announces itself loudly so that it is never mistaken for a real
+  !! result.
   !!
   !! Collective: every rank must call this.
   !!
+  !! @param dirs The directions; their pairings are recomputed.
+  !! @param settings The settings of the check.
   !! @param sensitivities The sensitivity, changed in place on the host and,
   !!        on a device build, on the device.
-  !! @param tolerance The bound the error is sized from.
-  subroutine fd_apply_injection(sensitivities, tolerance)
+  !! @param a The side times the assembled sensitivity.
+  !! @param n Number of local design copies.
+  !! @param s_max Largest \f$|s_j|\f$, updated.
+  subroutine fd_apply_injection(dirs, settings, sensitivities, a, n, s_max)
+    type(fd_direction_t), intent(inout) :: dirs(:)
+    type(fd_settings_t), intent(in) :: settings
     type(vector_t), intent(inout) :: sensitivities
-    real(kind=rp), intent(in) :: tolerance
+    real(kind=rp), intent(in) :: a(:)
+    integer, intent(in) :: n
+    real(kind=rp), intent(inout) :: s_max
 
     character(len=*), parameter :: env_name = 'NEKO_TOP_FD_INJECT'
-    character(len=32) :: env_value
-    real(kind=rp) :: factor
-    integer :: env_status
+    character(len=32) :: env_value, inject
+    real(kind=rp), allocatable :: e(:), u(:)
+    real(kind=rp) :: old_pairing
+    integer :: env_status, j, k
 
-    factor = 1.0_rp
     call get_environment_variable(env_name, env_value, status = env_status)
     if (env_status .eq. 1 .or. len_trim(env_value) .eq. 0) return
     if (env_status .ne. 0) then
        call neko_error(env_name // ' could not be read')
     end if
+    inject = trim(adjustl(env_value))
 
-    select case (trim(adjustl(env_value)))
+    allocate(e(n), u(n))
+    e = 0.0_rp
+    select case (trim(inject))
     case ('scale')
-       factor = 1.0_rp + 3.0_rp * tolerance
+       e = 3.0_rp * settings%tolerance * sensitivities%x(1:n)
+    case ('local')
+       call fd_require_injection_direction(inject, settings, FD_DIR_LOCAL)
+       do j = 1, n
+          if (abs(dirs(FD_DIR_LOCAL)%d(j)) .gt. 0.0_rp) then
+             e(j) = 3.0_rp * settings%local_tolerance * sensitivities%x(j)
+          end if
+       end do
+    case ('orthogonal')
+       call fd_require_injection_direction(inject, settings, FD_DIR_VOID)
+       call fd_require_injection_direction(inject, settings, &
+            FD_DIR_GRADIENT)
+       call fd_require_injection_direction(inject, settings, FD_DIR_LOCAL)
+       e = dirs(FD_DIR_VOID)%d(1:n)
+       call fd_remove_component(e, dirs(FD_DIR_GRADIENT)%d, n)
+       ! `local` without its `gradient` component, so that removing it
+       ! keeps e orthogonal to `gradient`.
+       u = dirs(FD_DIR_LOCAL)%d(1:n)
+       call fd_remove_component(u, dirs(FD_DIR_GRADIENT)%d, n)
+       call fd_remove_component(e, u, n)
+       call fd_size_injection(inject, e, dirs(FD_DIR_VOID), &
+            settings%tolerance, n)
+    case ('exterior')
+       call fd_require_injection_direction(inject, settings, FD_DIR_VOID)
+       do j = 1, n
+          if (.not. (abs(a(j)) .gt. 0.0_rp)) e(j) = dirs(FD_DIR_VOID)%d(j)
+       end do
+       call fd_size_injection(inject, e, dirs(FD_DIR_VOID), &
+            settings%tolerance, n)
     case default
        call neko_error(env_name // '="' // trim(env_value) // '" is not ' // &
-            'a known injection; the known one is "scale".')
+            'a known injection; the known ones are "scale", "local", ' // &
+            '"orthogonal" and "exterior".')
     end select
 
-    call fd_sync_to_host(sensitivities)
-    sensitivities%x = factor * sensitivities%x
+    sensitivities%x(1:n) = sensitivities%x(1:n) + e
     if (NEKO_BCKND_DEVICE .eq. 1) then
        call device_memcpy(sensitivities%x, sensitivities%x_d, &
             sensitivities%size(), HOST_TO_DEVICE, .true.)
     end if
+    s_max = glamax(sensitivities%x, n)
 
     if (pe_rank .eq. 0) then
        write(*, '(A)') ' FD INJECTION: ******************************' // &
             '************************'
-       write(*, '(A,ES12.4)') ' FD INJECTION: TEST ONLY -- the ' // &
-            'sensitivity is multiplied by', factor
-       write(*, '(A)') ' FD INJECTION: (NEKO_TOP_FD_INJECT=scale). ' // &
-            'This run must FAIL.'
+       write(*, '(A)') ' FD INJECTION: TEST ONLY -- ' // env_name // '=' &
+            // trim(inject) // ' adds an error to the sensitivity.'
+       write(*, '(A)') ' FD INJECTION: This run must FAIL.'
+    end if
+    do k = 1, size(dirs)
+       if (.not. settings%use_direction(k)) cycle
+       old_pairing = dirs(k)%pairing
+       call fd_pair_direction(dirs(k), sensitivities%x, n, s_max)
+       if (pe_rank .eq. 0) then
+          write(*, '(A,A8,A,ES12.4,A,ES24.16E3)') ' FD INJECTION: ', &
+               fd_direction_names(k), ' change of D / N =', &
+               dirs(k)%sign * (dirs(k)%pairing - old_pairing) / &
+               dirs(k)%scale, '  N =', dirs(k)%scale
+       end if
+    end do
+    if (pe_rank .eq. 0) then
        write(*, '(A)') ' FD INJECTION: ******************************' // &
             '************************'
     end if
+    deallocate(e, u)
 
   end subroutine fd_apply_injection
+
+  !> Stop unless an injection's direction is checked.
+  !!
+  !! @param inject The injection.
+  !! @param settings The settings of the check.
+  !! @param k The direction the injection needs.
+  subroutine fd_require_injection_direction(inject, settings, k)
+    character(len=*), intent(in) :: inject
+    type(fd_settings_t), intent(in) :: settings
+    integer, intent(in) :: k
+
+    if (.not. settings%use_direction(k)) then
+       call neko_error('NEKO_TOP_FD_INJECT=' // trim(inject) // ' needs ' &
+            // 'the direction ' // trim(fd_direction_names(k)) // '.')
+    end if
+
+  end subroutine fd_require_injection_direction
+
+  !> Remove from `v` its component along `w`, in the pairing's inner
+  !! product. A zero `w` leaves `v` unchanged.
+  !!
+  !! Collective: every rank must call this.
+  !!
+  !! @param v The vector, changed in place.
+  !! @param w The direction to remove.
+  !! @param n Number of local design copies.
+  subroutine fd_remove_component(v, w, n)
+    real(kind=rp), intent(inout) :: v(:)
+    real(kind=rp), intent(in) :: w(:)
+    integer, intent(in) :: n
+
+    real(kind=rp) :: ww
+
+    ww = glsc2(w, w, n)
+    if (ww .gt. 0.0_rp) v(1:n) = v(1:n) - glsc2(v, w, n) / ww * w(1:n)
+
+  end subroutine fd_remove_component
+
+  !> Scale an injected error so that it moves the pairing of `dir` by three
+  !! times the bound, relative to the normaliser of `dir`.
+  !!
+  !! Collective: every rank must call this.
+  !!
+  !! @param inject The injection, for the message.
+  !! @param e The error, scaled in place.
+  !! @param dir The direction the error is aimed at.
+  !! @param tolerance The bound of that direction.
+  !! @param n Number of local design copies.
+  subroutine fd_size_injection(inject, e, dir, tolerance, n)
+    character(len=*), intent(in) :: inject
+    real(kind=rp), intent(inout) :: e(:)
+    type(fd_direction_t), intent(in) :: dir
+    real(kind=rp), intent(in) :: tolerance
+    integer, intent(in) :: n
+
+    real(kind=rp) :: seen
+
+    seen = glsc2(e, dir%d, n)
+    if (.not. (abs(seen) .gt. 0.0_rp)) then
+       call neko_error('NEKO_TOP_FD_INJECT=' // trim(inject) // ' has ' // &
+            'no component along ' // trim(fd_direction_names(dir%id)) // &
+            ' on this design.')
+    end if
+    e(1:n) = 3.0_rp * tolerance * dir%scale / seen * e(1:n)
+
+  end subroutine fd_size_injection
 
   !> Check an analytic sensitivity against finite differences along the
   !! requested directions.
   !!
   !! In order: the common fields; every direction and its pairing, printed
-  !! before the first perturbed solve; the sweep of each direction; one
+  !! before the first perturbed solve, paired again if a test asks for an
+  !! injected error (`fd_apply_injection`); the sweep of each direction; one
   !! zero-step solve that restores the baseline design; the rows and
   !! verdicts; the assertions.
   !!
@@ -898,6 +1032,8 @@ contains
        call fd_build_direction(dirs(k), sensitivities%x, sigma, omega, &
             copies%x, design_vector%x, xbar%x, n, s_max, f0, c_g)
     end do
+
+    call fd_apply_injection(dirs, settings, sensitivities, a, n, s_max)
 
     ! ---- Sweeps --------------------------------------------------------------
     n_max = max(size(settings%local_steps), size(settings%global_steps))
@@ -1105,7 +1241,7 @@ contains
             recv(3), ')'
        write(*, '(A,3ES15.6E3,A,F10.6,A,ES24.16E3,A,I0)') &
             ' FD local: location', total(1:3), ', design value', &
-            total(4), ', s =', total(5), ', copies', nint(total(6))
+            total(4), ', s =', total(5), ', copies ', nint(total(6))
     end if
 
   end subroutine fd_local_omega
@@ -1148,21 +1284,7 @@ contains
             'optimization.fd_test_directions for this case.')
     end if
 
-    call fd_pairing(s, dir%d, n, dir%pairing, dir%abs_pairing)
-    if (dir%id .eq. FD_DIR_VOID .or. dir%id .eq. FD_DIR_SOLID) then
-       dir%scale = max(dir%abs_pairing, s_max)
-    else if (dir%id .eq. FD_DIR_LOCAL) then
-       ! The historical single-point check divided by |D|, guarded. S equals
-       ! |D| only when every copy of the node has a sensitivity of the same
-       ! sign; otherwise S is larger and would shrink the error.
-       dir%scale = max(abs(dir%pairing), NEKO_EPS)
-    else
-       dir%scale = dir%abs_pairing
-    end if
-    dir%kappa = 0.0_rp
-    if (dir%abs_pairing .gt. 0.0_rp) then
-       dir%kappa = abs(dir%pairing) / dir%abs_pairing
-    end if
+    call fd_pair_direction(dir, s, n, s_max)
     dir%sign = fd_reporting_sign(dir%d, n)
 
     allocate(tmp(n))
@@ -1205,6 +1327,39 @@ contains
     end if
 
   end subroutine fd_build_direction
+
+  !> Pair a direction with the sensitivity, and set its normaliser and
+  !! \f$\kappa\f$.
+  !!
+  !! Collective: every rank must call this.
+  !!
+  !! @param dir The direction, built; its pairing is set here.
+  !! @param s Per-copy sensitivity.
+  !! @param n Number of local design copies.
+  !! @param s_max Largest \f$|s_j|\f$.
+  subroutine fd_pair_direction(dir, s, n, s_max)
+    type(fd_direction_t), intent(inout) :: dir
+    real(kind=rp), intent(in) :: s(:)
+    integer, intent(in) :: n
+    real(kind=rp), intent(in) :: s_max
+
+    call fd_pairing(s, dir%d, n, dir%pairing, dir%abs_pairing)
+    if (dir%id .eq. FD_DIR_VOID .or. dir%id .eq. FD_DIR_SOLID) then
+       dir%scale = max(dir%abs_pairing, s_max)
+    else if (dir%id .eq. FD_DIR_LOCAL) then
+       ! The historical single-point check divided by |D|, guarded. S equals
+       ! |D| only when every copy of the node has a sensitivity of the same
+       ! sign; otherwise S is larger and would shrink the error.
+       dir%scale = max(abs(dir%pairing), NEKO_EPS)
+    else
+       dir%scale = dir%abs_pairing
+    end if
+    dir%kappa = 0.0_rp
+    if (dir%abs_pairing .gt. 0.0_rp) then
+       dir%kappa = abs(dir%pairing) / dir%abs_pairing
+    end if
+
+  end subroutine fd_pair_direction
 
   !> Write the rows of every direction to `FD_check_<case><suffix>.csv`.
   !!
