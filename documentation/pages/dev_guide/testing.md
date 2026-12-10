@@ -10,13 +10,13 @@ fix was included in version 4.7.1 of pFUnit.
 
 ## Unit Testing
 
-The unit sensitivity and steady-log drivers call `solver_tolerance_floor_apply`
-(`tests/shared/solver_tolerance_floor.f90`) right after reading the case. For
-steady-type cases (`strict_convergence` or a `steady` simulation component) it
-raises the Krylov and steady tolerances that the case sets to
-`max(case value, x * NEKO_EPS)`, with x = 1 for velocity and scalar, 30 for
-pressure and 1e4 for `steady`. In double precision this changes nothing. See
-the module's docstring for the covered keys.
+The unit sensitivity and steady-objective drivers call
+`solver_tolerance_floor_apply` (`tests/shared/solver_tolerance_floor.f90`) right
+after reading the case. For steady-type cases (`strict_convergence` or a
+`steady` simulation component) it raises the Krylov and steady tolerances that
+the case sets to `max(case value, x * NEKO_EPS)`, with x = 1 for velocity and
+scalar, 30 for pressure and 1e4 for `steady`. In double precision this changes
+nothing. See the module's docstring for the covered keys.
 
 ## Build types {#testing-build-types}
 
@@ -53,14 +53,16 @@ of `ctest`. Both locate the binary in the build tree (its
 `<repo root>/build` -- the directory `./setup.sh -t` creates -- and can be
 set to a differently-named build directory.
 
-### Steady finite-difference cases run to the end time {#testing-regression-steady}
+### Steady FD cases run to the end time {#testing-regression-steady}
 
 The steady regression sensitivity cases `viscous_dissipation`,
 `brinkman_dissipation`, `dissipation` and `dissipation_weights` run every
 forward solve to the end time. Their `steady` simulation component stays in
 place and still writes `steady_state_data.csv`, but its `tol` is `-1.0`. The
 criterion is a norm and cannot be negative, so the fluid is never frozen, in any
-working precision. The cases carry a comment saying so.
+working precision. The cases carry a comment saying so, and a warning that
+`solver_tolerance_floor_apply` must not be applied to them: it would raise the
+negative tolerance and restore the early freeze.
 
 **Why.** The finite-difference (FD) check compares an unperturbed solve with
 perturbed solves. With the former `tol` of 1e-10 the unperturbed solve froze at
@@ -70,33 +72,53 @@ at different times. At the smallest step, h = 1e-4, the difference quotient
 amplifies a relative change of 4e-13 in the objective into about 4 % of the FD
 error, and the former references contained that artefact. The table gives the
 deviation of the h = 1e-4 FD error from the linear-in-h trend fitted on the
-larger steps:
+larger steps (magnitudes). The frozen-base values are from re-runs of the
+unmodified cases; computed from the old committed references themselves they
+are 4.2e-2, 3.9e-2, 3.1e-2 and 3.3e-3 (viscous, brinkman, weights,
+dissipation).
 
 | Case                   | Base frozen | Run to the end |
 |------------------------|-------------|----------------|
 | `viscous_dissipation`  | 4.2e-2      | 2.0e-4         |
-| `brinkman_dissipation` | 3.0e-2      | 1.3e-3         |
+| `brinkman_dissipation` | 3.0e-2      | 1.2e-3         |
 | `dissipation_weights`  | 2.3e-2      | 1.4e-3         |
 | `dissipation`          | 2.6e-3      | 4.4e-4         |
 
 **Why not a tighter or precision-scaled tolerance.** The steady criterion
 (change between consecutive steps divided by dt) does not go to zero. In double
 precision it plateaus near 1e-10 (minimum 3.6e-11), set by the pressure
-increment divided by dt = 1e-3; the velocity part flattens near 2e-13. A longer
-end time gives more of the plateau, a smaller dt raises it, and tightening the
-Krylov tolerances to machine epsilon leaves it unchanged. The freeze step, and
-through it the comparison with the reference, moves when the tolerance changes
-by a few percent (two cases reproduce the former references only within -0.8 %
-and +3.2 % of 1e-10) and with the working precision. No tolerance of the form
+increment divided by dt = 1e-3; the velocity part flattens at or below 3e-13.
+Once the flow is steady, the criterion measures solver and round-off noise
+divided by dt, so running longer does not lower it: it reached 1e-8 by step 450
+and stayed between 3e-11 and 6e-10 up to step 1000, and a case run ten times
+longer plateaus at the same level. A smaller dt cannot be expected to lower it
+either. Tightening the Krylov tolerances to machine epsilon left the plateau
+unchanged. The freeze step, and through it the comparison with the reference,
+moves when the tolerance changes by a few percent (two cases reproduce the
+former references only within -0.8 % and +3.2 % of 1e-10).
+
+The precision matters too: in single precision the criterion of these four
+cases never dropped below 4.6e-2, so single-precision builds never froze, even
+with the former tolerance of 1e-10, while double precision froze at step 559.
+The former cases thus did different things in the two precisions; now both run
+to the end. In single precision these cases still fail their finite-difference
+check because of cancellation at the smallest perturbation (errors 0.15 to
+0.41 at h = 1e-4); this change does not address that.
+
+No tolerance of the form
 x * epsilon is therefore both reachable and robust.
 
 **References.** The four references were regenerated from the corrected cases.
-The objective column is bit-identical, the FD-estimate column changed by at
-most 8.4e-7 relative and the error column by up to 4.1e-2 relative, at
-h = 1e-4. The comparison tolerances in `FD_check.py` (5e-6 on values, 1e-2 on
-the error column), the per-case `fd_test_tolerance`, the FD steps and the ctest
-timeouts are unchanged. Each case takes about 1.3 times the former wall time
-(about 300 s, against a timeout of 1800 s).
+The objective column is unchanged to round-off (at most 3e-15 relative), the
+FD-estimate column changed by at most 8.4e-7 relative and the error column by up
+to 4.1e-2 relative, at h = 1e-4. The comparison tolerances in `FD_check.py`
+(5e-6 on values, 1e-2 on the error column), the FD steps and the ctest timeouts
+are unchanged. The per-case `fd_test_tolerance` bounds were re-derived from the
+run-to-end data with the recipe in `tests/unit/sensitivity/readme.md` and only
+tightened: `viscous_dissipation` stays at 5e-5, `brinkman_dissipation` and
+`dissipation_weights` go from 3e-5 to 2e-5, and `dissipation`, which had none
+and used the driver default of 1e-3, now sets 4e-5. Each case takes about 1.3
+times the former wall time (about 300 s, against a timeout of 1800 s).
 
 **Exceptions.** `passive_scalar` keeps its steady freeze: its base and
 perturbed solves all freeze at the same step (7247 of 10000), so there is no
