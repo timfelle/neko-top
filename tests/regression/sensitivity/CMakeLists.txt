@@ -54,11 +54,15 @@ set(CMAKE_Fortran_MODULE_DIRECTORY ${NEKO_TOP_MOD_DIR} CACHE PATH
 # --------------------------------------------------------------------------- #
 # Register the regression sensitivity checks, split into two tiers.
 #
-# Each case compares the adjoint gradient with a one-sided finite-difference
-# sweep over four perturbations, which takes six solves: the forward and
-# adjoint solves at the baseline design plus one forward solve per
-# perturbation. The driver itself asserts the finite-difference error
-# against the case's tolerance (see run_sensitivity_regression_check.sh).
+# Each case compares the adjoint gradient with one-sided finite differences
+# along up to four directions of the design (tests/shared/sensitivity.f90).
+# Per target that takes the forward and adjoint solves at the baseline
+# design, one forward solve per step of each direction and one restore
+# solve: 3 + 4 + 3 x 3 = 16 with the default steps and all four directions,
+# 3 + 4 + 3 = 10 with `gradient` and `local` only. The driver itself asserts
+# the finite-difference errors against the case's tolerance, and
+# run_sensitivity_regression_check.sh compares the rows of every direction
+# with the recorded reference.
 #
 # - Fast tier: the unsteady cases, 5 timesteps per solve. They need no
 #   opt-in.
