@@ -104,6 +104,12 @@ is reused as-is with its existing flags; pass `--clean-neko` to reconfigure it
 with new ones. Note that `--clean-neko` also wipes Neko-TOP's own `build/`
 directory.
 
+By default every build step of `setup.sh` (Neko-TOP, Neko and any dependency
+it builds) runs with as many parallel jobs as the build tool chooses, which can
+exhaust the memory of a small machine. `-j N` (or `--jobs N`) limits each of
+them to `N` jobs, for example `./setup.sh -t -j 4`. `run.sh` limits its build
+of the examples with `-p N`, its number of MPI ranks.
+
 These can be defined either on the command line by the user or in a
 `prepare.env` file which is loaded by the setup script if it exists in the root
 of Neko-TOP. This preparation script will also be loaded by the `run.sh` script,

@@ -25,9 +25,11 @@ The run script supports the following switches:
 - `-s`, `--submit CLUSTER`: Submit prepared examples to a batch system.
 - `--dry-run`: Prepare logs/job files and stop before execution/submission.
 - `-r`, `--re-run`: Re-run examples even if results already exist.
-- `-p`, `--procs N`: Set number of MPI processes for local execution.
+- `-p`, `--procs N`: Set the number of MPI ranks for local execution with
+  `mpirun` (it has no effect when `srun` is found or the example has its own
+  `run.sh`), and the number of parallel jobs for building the examples. The
+  environment variable `NPROCS` does the same.
 - `--sequential`: Chain submitted examples through scheduler dependencies.
-- `--njobs N`: Submit `N` jobs per queued example in sequence.
 
 Examples:
 
@@ -38,8 +40,8 @@ Examples:
 # Run Neko examples from NEKO_DIR
 ./run.sh --neko tgv
 
-# Submit to a cluster with three sequential jobs per example
-./run.sh --submit MN5 --njobs 3 --sequential static_mixer
+# Submit to a cluster, each example after the previous one
+./run.sh --submit MN5 --sequential static_mixer passive_scalar
 
 # Prepare everything without running/submitting
 ./run.sh --submit LUMI-G --dry-run thermal_mix_channel
@@ -53,7 +55,12 @@ either executes locally or submits with a scheduler.
 
 Input selection supports names, simple patterns, and direct paths to example
 folders/case files. Case files can be either `.case` or `.json`. When multiple
-files match, all valid matches are queued.
+files match, all valid matches are queued. A name is looked up directly under
+`examples/` (or under the folder given with it, as in `easy-E/easy-E_10`). If
+any name matches nothing, the script names it, suggests case files and folders
+of that name deeper in `examples/`, and stops with exit status 1 before anything
+is built or run. When no examples are found at all (for example with `--all`
+on an empty folder), it prints `No examples found.` and exits with status 1.
 
 Before execution/submission, run setup does the following for each queued
 example:
@@ -68,7 +75,8 @@ If a previous run failed, existing log files are archived under `run_XX`
 subfolders and a fresh run state is prepared.
 
 For local Neko-TOP examples, the script also builds the `Examples` target from
-the project build tree before running.
+the project build tree before running, with as many parallel jobs as the build
+tool chooses unless `-p N` limits them to `N`.
 
 ```sh
 ./run.sh --neko tgv
@@ -86,7 +94,6 @@ falls back to `default.sh` in parent folders.
 
 Submission behavior:
 
-- If `--njobs N` is set, `N` jobs are submitted per example in sequential order.
 - If `--sequential` is set, dependencies are also chained across examples, so
   the next example starts after previously submitted jobs complete.
 - Existing queued jobs with the same name are skipped.
