@@ -63,7 +63,8 @@ A case file is one JSON file with two top-level blocks next to `version`:
    `examples/rugby_ball/rugby_ball.case` is a compact steady Brinkman case
    with a PDE filter and RAMP mapping; `examples/unsteady_mixer/` has
    unsteady cases. Ask the user which is closest when unclear. A new
-   example is a new folder: copy the sibling's `CMakeLists.txt` (for the
+   example is a new folder: copy the sibling's `CMakeLists.txt` or
+   `examples/CMakeListsTemplate.txt`, which lists the driver types (for the
    `topopt` driver: `set(DRIVER_TYPE "topopt")` and `build_example(...)`),
    add `add_subdirectory(${EXAMPLES_DIR}/<name>)` to `examples/CMakeLists.txt`,
    and do not copy the built `neko` file (gitignored) from the sibling.
@@ -100,20 +101,20 @@ schemas, if its checkout has them (`$NEKO_DIR/doc/schemas/`), cover only the
   collects files with it; without it `prepare.sh` is not staged, so an
   example that generates its mesh fails on the missing mesh) and `python3`
   (the `prepare.sh` of the rugby-ball examples). It rebuilds the `Examples`
-  target (every example) only if `build/` exists, with unlimited
-  parallelism; to limit that, build the target yourself first (`cmake
-  --build build --target Examples --parallel <N>`).
+  target (every example) only if `build/` exists, with `-p N` parallel jobs
+  (no limit without `-p`).
 - `./run.sh <name>`: `<name>` is a folder under `examples/` (runs every case
   file in it), or `<folder>/<case-file-stem>`; a bare case-file name matches
-  only files directly in `examples/`. An unmatched name prints `No examples
-  found.` and **exits 0**. `./run.sh -h` lists `.case` files found under the
-  current directory, which is not what a name can match (only `examples/`).
-- `-p N` (or `NPROCS=N`) sets the MPI ranks, `-r` reruns an example that has
-  results, `--dry-run` prepares without running. `-p` only reaches the
-  `mpirun` branch of `scripts/functions.sh` (`run`); where `srun` exists it
-  is used instead. Without `-p`, `mpirun` gets one rank per listed GPU
-  (`CUDA_VISIBLE_DEVICES`) or else per physical core of the machine: pass
-  `-p` for a small case.
+  only files directly in `examples/`. A name that matches nothing stops the
+  script with exit status 1 before anything is built or run, and the message
+  suggests `<folder>/<case-file-stem>` names that would match. `./run.sh -h`
+  lists the `.case` files under `examples/`.
+- `-p N` (or `NPROCS=N`) sets the MPI ranks and the build jobs, `-r` reruns
+  an example that has results, `--dry-run` prepares without running. The
+  ranks only reach the `mpirun` branch of `scripts/functions.sh` (`run`);
+  where `srun` exists it is used instead. Without `-p`, `mpirun` gets one
+  rank per listed GPU (`CUDA_VISIBLE_DEVICES`) or else per physical core of
+  the machine: pass `-p` for a small case.
 - The `topopt` driver (`sources/drivers/topopt.f90`) takes the case file as
   its first argument and stops with `Missing parameter file` without one.
   Examples select it with `DRIVER_TYPE "topopt"` in their `CMakeLists.txt`.
@@ -132,8 +133,10 @@ schemas, if its checkout has them (`$NEKO_DIR/doc/schemas/`), cover only the
   the output then stays in `logs/<name>/` (`logs/<folder>/<case>/` when a
   folder has several case files) instead of moving to `results/<name>/`.
   Read that `error.log` first; the table also prints its error message.
-- `run.sh` can also exit 37 without a table (the "recoverable error" branch
-  of `scripts/functions.sh`); the cause is again in that `error.log`.
+- `run.sh` exits 37 without a table when `error.log` holds a recoverable
+  error (`RECOVERABLE_LIST` in `scripts/functions.sh`, e.g. the optimiser's
+  runtime limit); on Slurm the job is then requeued. The message is in that
+  `error.log`.
 - `Complete:` printed while queueing means `results/<name>/` already existed
   and the example was skipped. A rerun over existing results needs `-r`.
 - A completed run: `Complete:` in the status table, exit 0, empty

@@ -12,8 +12,8 @@ Build Neko-TOP, run its tests, or add a unit test (the code under test:
 
 Read these first. Where this skill and the files disagree, the files win.
 
-- `setup.sh` (`-h` is incomplete: read its option list) and
-  `scripts/dependencies.sh` (`find_neko`, `find_pfunit`, ...).
+- `setup.sh` (`-h` lists its options) and `scripts/dependencies.sh`
+  (`find_neko`, `find_pfunit`, ...).
 - `documentation/pages/user_guide/installation.md`,
   `documentation/pages/dev_guide/testing.md`, the `CMakeLists.txt` files and
   `.github/workflows/check_compile.yml` (what CI runs).
@@ -27,18 +27,16 @@ Read these first. Where this skill and the files disagree, the files win.
 
 Other flags: `-e` build the examples, `-c` clean `build/` first,
 `--clean-neko` also reconfigure Neko (and wipe `build/`), `--docs` build the
-documentation, `-q` quiet. `-t` does not run the suite. CUDA needs
-`CUDA_ARCH` and `CUDA_DIR` (or `prepare.env`).
+documentation, `-q` quiet, `-j N` at most `N` parallel build jobs. `-t` does
+not run the suite. CUDA needs `CUDA_ARCH` and `CUDA_DIR` (or `prepare.env`).
+When building Neko, any `-d` value but `CPU`, `CUDA` or `HIP` stops the
+script (`find_neko`). A first run builds Neko too: expect tens of minutes.
 
-`-h` omits `--clean-neko` and lists `-d off`; the default is `CPU`, and
-when building Neko any value but `CPU`, `CUDA` or `HIP` stops the script
-(`find_neko`). A first run builds Neko too: expect tens of minutes.
-
-Build parallelism is unlimited: `setup.sh` runs `cmake --build --parallel`
-without a job count (`setup.sh`, last build step), builds Neko with
-`make -j` (`find_neko`), and `run.sh` builds `Examples` the same way. None
-takes a job count, and a large build can exhaust a small machine's memory:
-there use the plain CMake route below with `--parallel <N>`.
+Without `-j`, every build step (Neko-TOP, Neko and any dependency
+`setup.sh` builds) runs with as many jobs as the build tool chooses, which
+can exhaust a small machine's memory: pass `-j N` there. `run.sh` builds the
+`Examples` target with `-p N` jobs, the same `N` as its MPI ranks, and
+without a limit when `-p` is not given.
 
 `NEKO_DIR` is both the Neko source checkout and its install prefix; `setup.sh`
 may configure, build and install Neko in place there (`find_neko`: when the
@@ -152,7 +150,7 @@ only ctest's message.
      neighbour has: pFUnit's generated driver has unused variables, which
      fail a build with `-DCMAKE_COMPILE_WARNING_AS_ERROR=ON`.
    A new folder also needs `add_subdirectory(<folder>)` in
-   `tests/unit/CMakeLists.txt` (its `PFUNIT_TEST_SOURCES` stays empty).
+   `tests/unit/CMakeLists.txt`; leave its `PFUNIT_TEST_SOURCES` list empty.
 3. Make tolerances follow the working precision (single and double are both
    tested): `use math, only: NEKO_EPS` and scale it, as
    `tests/unit/optimizer/optimizer_checkpoint.pf` does, not a fixed number.

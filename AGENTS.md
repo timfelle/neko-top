@@ -38,10 +38,13 @@ Fortran 2008, built with CMake. Documentation: `documentation/pages/`
   `mpirun` (or `srun`), then moves the output to `results/<example>`. An
   example with existing results is skipped; add `-r` to rerun. It needs
   `rsync` and `python3`, and runs on all physical cores unless given `-p N`.
-  Any text on stderr makes a run fail and leaves it in `logs/<example>/`;
-  `.agents/skills/neko-top-case-setup/SKILL.md` says how to read the result.
-- `setup.sh` and `run.sh` build with unlimited parallelism. On a machine with
-  little memory use plain CMake with a job count (`neko-top-build-test`).
+  A name that matches no example stops it with exit status 1 before anything
+  runs. Any text on stderr makes a run fail and leaves it in
+  `logs/<example>/`; `.agents/skills/neko-top-case-setup/SKILL.md` says how
+  to read the result.
+- Builds run with as many parallel jobs as the build tool chooses. On a
+  machine with little memory limit them: `./setup.sh -j N`, and `./run.sh -p
+  N`, whose rank count also limits its build of the examples.
 
 ## Writing tests
 - Suite: `ctest --test-dir build -LE sensitivity_slow` after `cmake --build
