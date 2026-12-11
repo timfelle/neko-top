@@ -27,7 +27,12 @@ The run script supports the following switches:
 - `-r`, `--re-run`: Re-run examples even if results already exist.
 - `-p`, `--procs N`: Set the number of MPI ranks for local execution with
   `mpirun` (it has no effect when `srun` is found or the example has its own
-  `run.sh`). The environment variable `NPROCS` does the same.
+  `run.sh`). The environment variable `NPROCS` does the same. `run.sh` never
+  sets the number of OpenMP threads: if Neko was built with OpenMP, a local
+  run uses `OMP_NUM_THREADS` from the environment, and a submitted job uses
+  whatever its job script under `scripts/jobscripts/CLUSTER/` sets; some of
+  them export `OMP_NUM_THREADS` from the Slurm `--cpus-per-task` value and so
+  override the environment.
 - `--sequential`: Chain submitted examples through scheduler dependencies.
 
 Examples:

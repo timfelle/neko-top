@@ -103,4 +103,6 @@ Where `EXAMPLE_NAME` is the name of the example you want to run. This command
 will submit the job to the LUMI batch system based on the jobscript provided in
 `scripts/jobscript/lumi/` folder. The jobscript will used to specify options
 such as the partition, number of tasks, and time limit. The jobscript will be
-submitted to the LUMI batch system using the `sbatch` command.
+submitted to the LUMI batch system using the `sbatch` command. The LUMI
+jobscripts also export `OMP_NUM_THREADS` from the `--cpus-per-task` value
+they request, which overrides any value set in the submitting environment.
