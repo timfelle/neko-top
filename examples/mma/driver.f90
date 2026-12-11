@@ -91,7 +91,7 @@ program usrneko
           maxval(zcoord%x), "min(zcoord%x)=", minval(zcoord%x)
   end if
 
-  ! initialize the design
+  ! initialise the design
   call initdesign%init(des%size())
   initdesign = 1.0_rp
   call des%update_design(initdesign)
@@ -107,7 +107,7 @@ program usrneko
   ! from optimization.objectives in the case file.
   call example_problem_mma_register_types()
 
-  ! initialize the problem
+  ! initialise the problem
   call prob%init(parameters, des)
 
   ! update obj and sensitivities for the init design

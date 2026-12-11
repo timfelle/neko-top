@@ -159,6 +159,7 @@ contains
 
   !> Constructor from the JSON entry of the case file. The entry holds no
   !! parameters besides its type.
+  !! @param this The constraint.
   !! @param json The JSON entry of the constraint.
   !! @param design The design.
   subroutine deflection_con_init_json(this, json, design)
@@ -313,6 +314,7 @@ contains
   ! Methods for the Beam Weight Objective
 
   !> Constructor from the JSON entry of the case file.
+  !! @param this The objective.
   !! @param json The JSON entry of the objective, with an optional `weight`.
   !! @param design The design.
   subroutine beamweight_obj_init_json(this, json, design)
@@ -387,6 +389,7 @@ contains
   ! Methods for the Constraint Function
 
   !> Constructor from the JSON entry of the case file.
+  !! @param this The constraint.
   !! @param json The JSON entry of the constraint, with its `name`, the
   !! `global_index` of the constrained element and the stress limit
   !! `sigma_max`.

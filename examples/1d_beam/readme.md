@@ -154,10 +154,10 @@ before it initialises the problem, see
 
 `global_index` is the global index of the beam element whose stress is
 constrained, and `sigma_max` its stress limit in Pa. The case file constrains
-ten elements, the first of each of ten equal sections of the beam: with
-`box.nmsh` at `polynomial_order` 2 the beam has 221184 elements, and the
-indices are 1, 22120, 44239, 66358, 88477, 110595, 132713, 154831, 176949 and
-199067. The indices depend on the number of elements, so they must be
+ten elements, the first of each of ten consecutive sections of the beam. With
+`box.nmsh` at `polynomial_order` 2 the beam has 221184 elements, split into
+four sections of 22119 elements followed by six of 22118, and the indices are
+1, 22120, 44239, 66358, 88477, 110595, 132713, 154831, 176949 and 199067. The indices depend on the number of elements, so they must be
 revised when the mesh or the polynomial order is changed. Adding or removing
 `beam_stress` entries changes the number of stress constraints.
 

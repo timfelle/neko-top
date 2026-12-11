@@ -237,7 +237,7 @@ set_target_properties(problem-functional_registry PROPERTIES
 set_tests_properties(problem-functional_registry PROPERTIES
     LABELS "unit"
     ENVIRONMENT
-    "NEKO_LOG_FILE=${CMAKE_BINARY_DIR}/tests/unit/problem-functional_registry.log"
+    "NEKO_LOG_FILE=${CMAKE_CURRENT_BINARY_DIR}/problem-functional_registry.log"
     TIMEOUT 120
 )
 add_dependencies(Unit problem-functional_registry)
