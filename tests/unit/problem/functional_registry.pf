@@ -238,6 +238,33 @@ contains
     @assertFalse(allocated(con), message = "unknown constraint allocated")
   end subroutine unknown_type_is_error
 
+  !> The factories raise one error for an unknown type, and initialise
+  !! nothing, when the error handler does not stop.
+  @test(npes=[1])
+  subroutine factory_unknown_type_is_error(this)
+    class(test_functional_registry_case), intent(inout) :: this
+    class(objective_t), allocatable :: obj
+    class(constraint_t), allocatable :: con
+    type(design_3dto1d_t) :: des
+    type(json_file) :: json
+
+    call des%init_from_components(N_DESIGN)
+    call json%initialize()
+    call json%load_from_string('{"type": "no_such_type"}')
+
+    n_errors = 0
+    throw_error => count_error
+    call objective_factory(obj, json, des)
+    @assertEqual(1, n_errors, message = "errors for an unknown objective")
+    @assertFalse(allocated(obj), message = "unknown objective allocated")
+    call constraint_factory(con, json, des)
+    @assertEqual(2, n_errors, message = "errors for an unknown constraint")
+    @assertFalse(allocated(con), message = "unknown constraint allocated")
+
+    call json%destroy()
+    call des%free()
+  end subroutine factory_unknown_type_is_error
+
   ! ========================================================================== !
   ! Helpers
 

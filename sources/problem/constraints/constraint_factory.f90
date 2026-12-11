@@ -86,6 +86,9 @@ contains
     ! Allocate
     call constraint_allocator(object, type_name)
 
+    ! An error handler that does not stop leaves the object unallocated
+    if (.not. allocated(object)) return
+
     ! Initialise
     if (present(simulation)) then
        call object%init(json, design, simulation)
