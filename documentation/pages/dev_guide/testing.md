@@ -12,11 +12,12 @@ fix was included in version 4.7.1 of pFUnit.
 
 The unit sensitivity and steady-objective drivers call
 `solver_tolerance_floor_apply` (`tests/shared/solver_tolerance_floor.f90`) right
-after reading the case. For steady-type cases (`strict_convergence` or a
-`steady` simulation component) it raises the Krylov and steady tolerances that
-the case sets to `max(case value, x * NEKO_EPS)`, with x = 1 for velocity and
-scalar, 30 for pressure and 1e4 for `steady`. In double precision this changes
-nothing. See the module's docstring for the covered keys.
+after reading the case. In double or higher precision it returns at once and
+changes nothing. Below double precision, for cases with `strict_convergence` or
+a `steady` simulation component, unsteady ones included, it raises the Krylov
+and steady tolerances that the case sets to `max(case value, x * NEKO_EPS)`,
+with x = 1 for velocity and scalar, 30 for pressure and 1e4 for `steady`. See
+the module's docstring for the covered keys.
 
 ## Build types {#testing-build-types}
 

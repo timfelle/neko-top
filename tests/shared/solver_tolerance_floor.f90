@@ -7,22 +7,26 @@
 !! \f$\epsilon\f$ is `NEKO_EPS` of the build. A key that the case does not set
 !! is never added, and every raised key is written to the log.
 !!
-!! The floor applies to steady-type cases only: those with
+!! In double or higher working precision the routine returns at once and
+!! changes nothing. Several cases set absolute tolerances of 1e-16, below
+!! \f$\epsilon\f$ of double precision, which a floor would raise.
+!!
+!! Below double precision the floor applies to cases with
 !! `case.fluid.strict_convergence` set to true or with a `steady` simulation
-!! component. In single precision a strict case stops with an error when a
-!! Krylov solver cannot reach its tolerance, and a steady component never
-!! detects the steady state if the solver noise lies above its `tol`. The
-!! unsteady cases are left as they are: single precision runs them at the
-!! case values without error, and a floor on their pressure tolerance moves
-!! their sensitivities away from the double precision ones (relative
-!! difference 2e-3 at \f$x = 10\f$, against 1e-6 at the case values).
+!! component, and to no other case. In single precision a strict case stops
+!! with an error when a Krylov solver cannot reach its tolerance, and a
+!! steady component never detects the steady state if the solver noise lies
+!! above its `tol`. Unsteady cases that set `strict_convergence` are floored
+!! as well, although a pressure floor moves the sensitivities of unsteady
+!! cases away from the double precision ones: a relative difference of 2e-3
+!! at \f$x = 10\f$, against 1e-6 at the case values, measured when this
+!! floor was written.
 !!
 !! The factors \f$x\f$ were measured on the CPU backend, single rank, with
-!! the unit cases of the sensitivity and steady-objective drivers. In double
-!! precision every floored value in those cases lies at least 4.5e3 times
-!! above its floor, so the floor changes nothing there. The PDE filter and
-!! optimiser tolerances are not touched: single precision reaches their case
-!! values, and loosening the filter tolerance degraded the results.
+!! the unit cases of the sensitivity and steady-objective drivers. The PDE
+!! filter and optimiser tolerances are not touched: single precision reaches
+!! their case values, and loosening the filter tolerance degraded the
+!! results.
 !!
 !! Covered keys: the velocity, pressure and scalar Krylov
 !! `absolute_tolerance` of `case.fluid` and `case.scalar`, the velocity and
@@ -35,7 +39,7 @@
 !! default of 1e-6 since no key is ever added.
 module solver_tolerance_floor
   use json_module, only: json_file
-  use num_types, only: dp
+  use num_types, only: rp, dp
   use math, only: NEKO_EPS
   use logger, only: neko_log
   implicit none
@@ -60,7 +64,8 @@ module solver_tolerance_floor
 
 contains
 
-  !> Raise the solver tolerances of a steady-type case to the floor.
+  !> Raise the solver tolerances of a steady-type case to the floor, below
+  !! double precision only.
   !! @param params The case file, as read by `json_read_file`.
   subroutine solver_tolerance_floor_apply(params)
     type(json_file), intent(inout) :: params
@@ -68,6 +73,9 @@ contains
     integer :: n, i
     character(len=:), allocatable :: comp_type
     character(len=64) :: comp_path
+
+    ! Double or higher precision reaches every case value: nothing to raise.
+    if (epsilon(1.0_rp) .le. epsilon(1.0_dp)) return
 
     strict = .false.
     call params%get('case.fluid.strict_convergence', strict, found)
