@@ -27,8 +27,7 @@ The run script supports the following switches:
 - `-r`, `--re-run`: Re-run examples even if results already exist.
 - `-p`, `--procs N`: Set the number of MPI ranks for local execution with
   `mpirun` (it has no effect when `srun` is found or the example has its own
-  `run.sh`), and the number of parallel jobs for building the examples. The
-  environment variable `NPROCS` does the same.
+  `run.sh`). The environment variable `NPROCS` does the same.
 - `--sequential`: Chain submitted examples through scheduler dependencies.
 
 Examples:
@@ -76,7 +75,10 @@ subfolders and a fresh run state is prepared.
 
 For local Neko-TOP examples, the script also builds the `Examples` target from
 the project build tree before running, with as many parallel jobs as the build
-tool chooses unless `-p N` limits them to `N`.
+tool chooses. On a machine with little memory, build the examples beforehand
+with a job limit (`./setup.sh -e -j N`, or
+`cmake --build build --target Examples --parallel N`); the build in `run.sh`
+then has nothing left to compile.
 
 ```sh
 ./run.sh --neko tgv

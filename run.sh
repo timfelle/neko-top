@@ -31,8 +31,7 @@ function help() {
     printf "  -%-1s, --%-10s %-60s\n" " " "dry-run" "Dry run the script."
     printf "  -%-1s, --%-10s %-60s\n" "r" "re-run" "Re-run the examples."
     printf "  -%-1s, --%-10s %-60s\n" "p" "procs" "Number of MPI ranks when running with mpirun (not"
-    printf "  %-16s %-60s\n" "" "used with srun or an example's own run.sh). Also the"
-    printf "  %-16s %-60s\n" "" "number of parallel jobs for building the examples."
+    printf "  %-16s %-60s\n" "" "used with srun or an example's own run.sh)."
     printf "  -%-1s, --%-10s %-60s\n" " " "sequential" "Submit the examples sequentially."
 
     printf "\n\e[4mEnvironment:\e[0m\n"
@@ -384,7 +383,7 @@ trap 'handler' SIGINT
 
 if [[ "$NEKO" != true && -d $MAIN_DIR/build ]]; then
     printf "\n\e[4mCompiling the examples.\e[0m\n"
-    cmake --build $MAIN_DIR/build --target Examples --parallel $NPROCS
+    cmake --build $MAIN_DIR/build --target Examples --parallel
 
     # Check if the compilation was successful
     if [ $? -ne 0 ]; then
