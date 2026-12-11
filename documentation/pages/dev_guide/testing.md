@@ -196,11 +196,16 @@ round-off (at most 2.2e-15 absolute), the FD-estimate column changed by at most
 4.7e-9 absolute (at h = 1e-4) and the error column by up to 5.5 % relative, at
 h = 1e-4. The comparison tolerances in `FD_check.py`, the FD steps and the
 ctest timeouts are unchanged. The per-case `fd_test_tolerance` bounds were
-re-derived from run-to-end solves of the former single-point check (the `local`
-direction), with the recipe in `tests/unit/sensitivity/readme.md`, and only
-tightened: `viscous_dissipation` stays at 5e-5, `brinkman_dissipation` and
+only tightened: `viscous_dissipation` stays at 5e-5, `brinkman_dissipation` and
 `dissipation_weights` go from 3e-5 to 2e-5, and `dissipation`, which had none
-and used the driver default of 1e-3, now sets 4e-5.
+and used the driver default of 1e-3, now sets 4e-5. With the recipe in
+`tests/unit/sensitivity/readme.md`, applied to the `local` rows of run-to-end
+solves (double precision, CPU, 2 ranks), the bounds come out at 5e-5, 2e-5 and
+4e-5 for `viscous_dissipation`, `brinkman_dissipation` and `dissipation`.
+`dissipation_weights` comes out at 4e-5 and keeps the stricter 2e-5 of an
+earlier derivation at a different node: its first-order `local` error at
+h = 1e-4, -1.80e-5, uses 90 % of the bound. The other directions assert only
+their extrapolated errors, at most 2.6e-8 in these runs.
 
 **Single precision.** In single precision the criterion of these four cases
 never dropped below 4.6e-2, so single-precision builds never froze, even with

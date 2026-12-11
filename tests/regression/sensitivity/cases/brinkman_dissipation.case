@@ -92,12 +92,12 @@
         ]
     },
     "optimization": {
-        // fd_test_tolerance: at m_min = 1e-4 the FD estimate differs from the
-        // adjoint sensitivity by +9.389e-6, relative to |adjoint| (the FD
-        // check's error column). Set to 2(|C| + |A| m_min^p), p the median
-        // order over the run (about 1), from Richardson extrapolation (1.88e-5,
-        // equal to 2|e(m_min)| to 3 s.f.; tol_min 3.72e-6), rounded up to 1
-        // s.f. Rule and symbols:
+        // fd_test_tolerance: at m_min = 1e-4 the FD estimate of the local
+        // direction differs from the adjoint sensitivity by +9.214e-6,
+        // relative to |adjoint| (the FD check's error column). Set to
+        // 2(|C| + |A| m_min^p), p the median order over the run (about 1),
+        // from Richardson extrapolation (1.84e-5, equal to 2|e(m_min)| to 3
+        // s.f.; tol_min 2.63e-6), rounded up to 1 s.f. Rule and symbols:
         // tests/unit/sensitivity/readme.md. Derived on a 16x8x1-element mesh, 2
         // MPI ranks, Neko c861396da, from solves run to end_time; re-derive
         // under the conditions listed in tests/unit/sensitivity/readme.md.
