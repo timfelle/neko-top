@@ -12,21 +12,14 @@ program problem_tester
   use neko_top, only: neko_top_register_types
   use neko, only: neko_init, neko_finalize
   use mask_ops, only: mask_exterior_const
-  use neko_config, only: NEKO_BCKND_DEVICE
-  use device, only: device_memcpy, DEVICE_TO_HOST, HOST_TO_DEVICE
+  use device, only: HOST_TO_DEVICE
 
   ! Modules specific to this test
-  use num_types, only: rp, i8
+  use num_types, only: rp
   use vector, only: vector_t
   use matrix, only: matrix_t
-  use math, only: abscmp, glmax, glimax
-  use comm, only: pe_rank
-  use sensitivity, only: compute_sensitivity, &
-       compute_sensitivity_directional, fd_read_perturbations, &
-       fd_read_central_difference, fd_read_mode, fd_read_probe_index, &
-       fd_resolve_probe_index, fd_read_strict_options, fd_read_targets, &
-       fd_target_t
-  use fd_criterion, only: fd_strict_options_t
+  use sensitivity, only: compute_sensitivity, fd_read_targets, &
+       fd_target_t, fd_settings_t
   use user, only: user_setup
   use logger, only: neko_log, LOG_SIZE
   implicit none
@@ -46,39 +39,16 @@ program problem_tester
   ! Test specific variables. The tolerance may be overridden per case via the
   ! optional JSON key `optimization.fd_test_tolerance`; it defaults to a value
   ! appropriate for the fully steady-state-converged regression cases.
-  !
-  ! The perturbation sweep, the one-sided/central choice and the dof/directional
-  ! mode are likewise optional per case (`optimization.fd_test_perturbations`,
-  ! `optimization.fd_test_central_difference` and `optimization.fd_test_mode`,
-  ! each also overridable from the environment for a sweep driven across
-  ! several cases at once), and default to the historical four-point one-sided
-  ! single-dof sweep. See `fd_read_perturbations`, `fd_read_central_difference`
-  ! and `fd_read_mode` in tests/shared/sensitivity.f90.
+  ! The steps, directions and strict criterion are read into `settings`, see
+  ! `fd_settings_t` in tests/shared/sensitivity.f90.
   real(kind=rp) :: tolerance
-  real(kind=rp), allocatable :: perturbations(:)
-  logical :: use_central
-  !> Settings of the strict assertion criterion. Disabled unless the case
-  !! file asks for it, so the historical assertion stays the default.
-  type(fd_strict_options_t) :: strict_options
-  !> True to perturb the whole design along the normalised sensitivity
-  !! direction (the Taylor test) rather than probing a single dof.
-  logical :: fd_directional
-  !> A fixed global design index to probe, from NEKO_TOP_FD_PROBE_INDEX. The
-  !! default probe is the argmax of |sensitivity|, which *moves* whenever the
-  !! sensitivity field moves, so two runs of the same case can otherwise
-  !! silently differentiate with respect to two different design variables.
-  integer(kind=i8) :: probe_dof
-  logical :: probe_dof_set
+  type(fd_settings_t) :: settings
 
   !> The analytic sensitivity of each target, read out before any sweep
   !! perturbs the design.
   type(vector_t), allocatable :: target_sensitivities(:)
   type(matrix_t) :: constraint_sensitivity
 
-  integer :: i_max
-  integer :: i_local
-  real(kind=rp) :: local_abs_max, global_abs_max, max_arr(1)
-  integer :: owner_arr(1), owner
 
   !> What this run checks: the weighted objective total, individual
   !! constraints, or any mixture of the two. Defaults to the historical
@@ -107,15 +77,7 @@ program problem_tester
   call json_get(parameters, 'optimization.design', design_parameters)
   call json_get_or_default(parameters, 'optimization.fd_test_tolerance', &
        tolerance, 1e-3_rp)
-  ! Order matters: the expected truncation order defaults from the
-  ! one-sided/central choice, and the default sweep from whether the strict
-  ! criterion is in use.
-  call fd_read_central_difference(parameters, use_central)
-  call fd_read_strict_options(parameters, use_central, strict_options)
-  call fd_read_perturbations(parameters, strict_options%enabled, &
-       perturbations)
-  call fd_read_mode(parameters, fd_directional)
-  call fd_read_probe_index(probe_dof, probe_dof_set)
+  call settings%init(parameters, tolerance)
 
   ! -------------------------------------------------------------------------- !
   ! Initialization of the components
@@ -204,100 +166,27 @@ program problem_tester
   end do
 
   call des%write(1)
+  ! Write the adjoint fields before the reset below zeroes them
+  call sim%write_adjoint(0)
   ! --------------------------------------
   ! Reset the simulation
   call sim%reset()
 
   ! -------------------------------------------------------------------------- !
-  ! Loop over the perturbations and compare the finite difference estimate with
-  ! the sensitivity computed by our method, once per target.
+  ! Compare the sensitivity computed by our method with finite differences
+  ! along the case's directions, once per target.
 
   do it = 1, n_targets
-     if (NEKO_BCKND_DEVICE .eq. 1) then
-        call device_memcpy(target_sensitivities(it)%x, &
-             target_sensitivities(it)%x_d, target_sensitivities(it)%size(), &
-             DEVICE_TO_HOST, .true.)
-     end if
-
-     ! A rank without local design entries has nothing to offer, and its
-     ! sensitivity array is not even allocated, so it must not be touched.
-     if (target_sensitivities(it)%size() .gt. 0) then
-        i_local = maxloc(abs(target_sensitivities(it)%x), dim=1)
-        local_abs_max = abs(target_sensitivities(it)%x(i_local))
-     else
-        i_local = -1
-        local_abs_max = -1.0_rp
-     end if
-     ! Reduce the local maxima rather than the arrays, so that an empty rank
-     ! takes part in the collective without reading its array.
-     max_arr(1) = local_abs_max
-     global_abs_max = glmax(max_arr, 1)
-
-     ! Rank-based tie-breaker: of the ranks holding the global maximum, the
-     ! highest rank owns the perturbed entry. The reduction is on the integer
-     ! rank, since a real-valued encoding of the rank does not resolve in
-     ! single precision and would let several ranks perturb at once.
-     if (i_local .ge. 1 .and. abscmp(local_abs_max, global_abs_max)) then
-        owner_arr(1) = pe_rank
-     else
-        owner_arr(1) = -1
-     end if
-     ! No owner means no rank matched the global maximum (e.g. a NaN
-     ! sensitivity makes it NaN); the finite-difference check would then
-     ! perturb nothing and compare zero with zero.
-     owner = glimax(owner_arr, 1)
-     if (owner .lt. 0) then
-        call neko_error('No rank owns the largest sensitivity')
-     end if
-     if (owner .eq. pe_rank) then
-        i_max = i_local
-     else
-        i_max = -1 ! to indicate that this proc doesn't participate
-     end if
-
-     ! Override the argmax probe with an explicitly named design dof, if one
-     ! was requested. This is what makes two runs comparable: the argmax
-     ! above moves whenever the sensitivity field moves, so two runs of the
-     ! same case can otherwise silently differentiate with respect to two
-     ! different design variables. The global design index to use is printed
-     ! by every run (the 'FD probe' line), so pinning one run to another is a
-     ! copy-paste.
-     if (probe_dof_set) then
-        if (fd_directional) then
-           if (pe_rank .eq. 0 .and. it .eq. 1) then
-              write(*, '(A)') ' FD probe: WARNING -- ' // &
-                   'NEKO_TOP_FD_PROBE_INDEX is set but the mode is ' // &
-                   'directional, which perturbs'
-              write(*, '(A)') ' FD probe: WARNING -- every design dof at ' &
-                   // 'once. The requested dof is ignored.'
-           end if
-        else
-           call fd_resolve_probe_index(des%size(), probe_dof, i_max)
-        end if
-     end if
-
-     if (fd_directional) then
-        ! Perturb the whole design along s = g/||g|| and compare against
-        ! <g, s>. Validates the entire gradient field in one sweep rather
-        ! than one argmax-selected component of it.
-        call compute_sensitivity_directional(prob, sim, des, &
-             target_sensitivities(it), perturbations, tolerance, &
-             trim(parameter_file), targets(it)%is_objective, &
-             sim%fluid%gs_Xh, use_central, strict_options, &
-             targets(it)%constraint_index, trim(targets(it)%suffix))
-     else
-        call compute_sensitivity(prob, sim, des, target_sensitivities(it), &
-             i_max, perturbations, tolerance, trim(parameter_file), &
-             targets(it)%is_objective, sim%fluid%gs_Xh, use_central, &
-             strict_options, targets(it)%constraint_index, &
-             trim(targets(it)%suffix))
-     end if
+     call compute_sensitivity(prob, sim, des, target_sensitivities(it), &
+          settings, trim(parameter_file), targets(it)%is_objective, &
+          sim%fluid%gs_Xh, targets(it)%constraint_index, &
+          trim(targets(it)%suffix))
   end do
 
   ! -------------------------------------------------------------------------- !
   ! Clean up the components
 
-  if (allocated(perturbations)) deallocate(perturbations)
+  call settings%free()
 
   do it = 1, n_targets
      call target_sensitivities(it)%free()
