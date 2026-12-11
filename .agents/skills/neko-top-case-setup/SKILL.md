@@ -115,7 +115,11 @@ schemas, if its checkout has them (`$NEKO_DIR/doc/schemas/`), cover only the
   the `mpirun` branch of `scripts/functions.sh` (`run`); where `srun`
   exists it is used instead. Without `-p`, `mpirun` gets one rank per listed
   GPU (`CUDA_VISIBLE_DEVICES`) or else per physical core of the machine:
-  pass `-p` for a small case.
+  pass `-p` for a small case. `run.sh` never sets OpenMP threads: if Neko
+  was built with OpenMP, a local run takes `OMP_NUM_THREADS` from the
+  environment, and a submitted job whatever its job script in
+  `scripts/jobscripts/<CLUSTER>/` sets (some export it from
+  `--cpus-per-task`, overriding the environment).
 - The `topopt` driver (`sources/drivers/topopt.f90`) takes the case file as
   its first argument and stops with `Missing parameter file` without one.
   Examples select it with `DRIVER_TYPE "topopt"` in their `CMakeLists.txt`.
