@@ -668,7 +668,12 @@ are read from the `local` block of the CSV file.
   state, which falls as the run approaches steady state (`+1.14e-3` and
   `+4.2e-4` at 0.4). At 0.8 the start residuals of the last step are
   `4.3e-5` (pressure) and `3.3e-6` (x-velocity), against `0.18` and
-  `8.6e-3` at 0.1, and no extrapolated error exceeds `2.3e-5`.
+  `8.6e-3` at 0.1, and no extrapolated error exceeds `2.3e-5`. Both guards
+  were re-run at 0.8 and fail on every direction. With the driver ignoring
+  `case.time`, the extrapolated errors along `void`, `solid`, `gradient` and
+  `local` are `+0.199`, `+0.274`, `+0.285` and `+0.369`. With the last `dt`
+  leaking into the next run, they are `-0.115`, `+1.05e-2`, `+1.42e-2` and
+  `+0.996`.
 - `viscous_dissipation_variable_dt_weighted.case` — the same case with the
   objective weighted by 1e4. The adjoint equations are linear, so its
   relative finite-difference error must equal that of the unweighted case,
@@ -676,7 +681,9 @@ are read from the `local` block of the CSV file.
   extrapolated `void` errors are `+2.28e-5` and `+2.25e-5`).
   It fails if the adjoint sizes its time steps by the adjoint velocity, whose
   amplitude follows the weight, instead of by the primal velocity that
-  convects it.
+  convects it. Re-run at 0.8 with the adjoint velocity sizing the steps, it
+  fails on every direction, the extrapolated errors along `void`, `solid`,
+  `gradient` and `local` being `+9.30e-2`, `+0.173`, `+0.173` and `+0.178`.
 - `adjoint_joblimit_variable_dt.case`, run by its own driver
   `adjoint_joblimit_tester.f90`. A steady adjoint takes as many steps as the
   forward run did, with time steps of its own, so its clock can stop short
@@ -841,10 +848,12 @@ are read from the `local` block of the CSV file.
   start residuals of the last step are `1.6e-3` (pressure) and `1.2e-4`
   (x-velocity), against `1.0` and `6.1e-2` at 0.1, the `local` error is
   `-1.04e-4` at the smallest step (`-3.1e-6` extrapolated), and no
-  extrapolated error exceeds `2.8e-5`. The forcing that masks the full weak
-  Laplacian has not been re-run at 0.8. Whenever the cases or the selection
-  of the `local` node change, confirm again that both fail with the masked
-  full weak Laplacian as the forcing.
+  extrapolated error exceeds `2.8e-5`. With the forcing that masks the full
+  weak Laplacian, re-run at 0.8, the steady case fails on every direction,
+  the extrapolated errors along `void`, `solid`, `gradient` and `local`
+  being `+1.08`, `+1.67`, `+1.65` and `+1.62`. Whenever the cases or the
+  selection of the `local` node change, confirm again that both fail with
+  the masked full weak Laplacian as the forcing.
 - `unsteady_restart_sensitivity`, a pFUnit test (`unsteady_restart.pf`) on
   `unsteady_brinkman_dissipation.case`, restarted through `case.restart_file`
   from a Neko checkpoint file. A restarted run starts from the time of the
