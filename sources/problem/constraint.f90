@@ -92,12 +92,12 @@ module constraint
   !! among the built-in types and then among the registered ones.
   !! @param object The constraint to be allocated.
   !! @param type_name The name of the type to allocate.
-  interface
+  interface constraint_allocator
      module subroutine constraint_allocator(object, type_name)
        class(constraint_t), allocatable, intent(inout) :: object
        character(len=*), intent(in) :: type_name
      end subroutine constraint_allocator
-  end interface
+  end interface constraint_allocator
 
   ! -------------------------------------------------------------------------- !
   ! Machinery for injecting user-defined types
@@ -118,12 +118,12 @@ module constraint
   !! custom constraint available to the case file under a type name.
   !! @param type_name The name of the type, as given in the case file.
   !! @param allocator The allocator for the custom type.
-  interface
+  interface register_constraint
      module subroutine register_constraint(type_name, allocator)
        character(len=*), intent(in) :: type_name
        procedure(constraint_allocate), pointer, intent(in) :: allocator
      end subroutine register_constraint
-  end interface
+  end interface register_constraint
 
 contains
 

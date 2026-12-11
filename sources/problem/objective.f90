@@ -122,12 +122,12 @@ module objective
   !! among the built-in types and then among the registered ones.
   !! @param object The objective to be allocated.
   !! @param type_name The name of the type to allocate.
-  interface
+  interface objective_allocator
      module subroutine objective_allocator(object, type_name)
        class(objective_t), allocatable, intent(inout) :: object
        character(len=*), intent(in) :: type_name
      end subroutine objective_allocator
-  end interface
+  end interface objective_allocator
 
   ! -------------------------------------------------------------------------- !
   ! Machinery for injecting user-defined types
@@ -148,12 +148,12 @@ module objective
   !! custom objective available to the case file under a type name.
   !! @param type_name The name of the type, as given in the case file.
   !! @param allocator The allocator for the custom type.
-  interface
+  interface register_objective
      module subroutine register_objective(type_name, allocator)
        character(len=*), intent(in) :: type_name
        procedure(objective_allocate), pointer, intent(in) :: allocator
      end subroutine register_objective
-  end interface
+  end interface register_objective
 
 contains
 
