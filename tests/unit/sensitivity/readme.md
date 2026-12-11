@@ -660,14 +660,20 @@ are read from the `local` block of the CSV file.
   with identical steps. The flow starts from the inflow velocity rather than
   from rest, because Neko's controller divides by the CFL of the first step,
   and a zero CFL stops a Debug build on a floating-point trap.
-  The finite-difference estimate converges at first order to a limit about
-  0.6% above the adjoint sensitivity. That limit is a bias, not a floor:
-  the forward run has not reached a steady state at `end_time`, while the
-  steady adjoint assumes it has. Starting from rest doubles it to 1.3%; the
-  fixed-timestep `viscous_dissipation.case` has 0.6% too.
+  The case runs the steady adjoint, which is exact only at a steady forward
+  state, so it runs to `end_time = 0.8` (204 steps, the CFL at most 0.13).
+  At the former `end_time = 0.1` the run was mid-transient, and the
+  extrapolated errors along `void` and `solid` were `+1.68e-2` and
+  `+1.09e-2`, above the tolerance of `1e-2`: a bias of the unconverged
+  state, which falls as the run approaches steady state (`+1.14e-3` and
+  `+4.2e-4` at 0.4). At 0.8 the start residuals of the last step are
+  `4.3e-5` (pressure) and `3.3e-6` (x-velocity), against `0.18` and
+  `8.6e-3` at 0.1, and no extrapolated error exceeds `2.3e-5`.
 - `viscous_dissipation_variable_dt_weighted.case` — the same case with the
   objective weighted by 1e4. The adjoint equations are linear, so its
-  relative finite-difference error must equal that of the unweighted case.
+  relative finite-difference error must equal that of the unweighted case,
+  up to the tolerances of the linear solvers (at `end_time = 0.8` the
+  extrapolated `void` errors are `+2.28e-5` and `+2.25e-5`).
   It fails if the adjoint sizes its time steps by the adjoint velocity, whose
   amplitude follows the weight, instead of by the primal velocity that
   convects it.
@@ -821,12 +827,22 @@ are read from the `local` block of the CSV file.
   through the box boundary on the cut elements, which an adjoint forcing that
   masks the full weak Laplacian drops. With that forcing the error was
   `+1.62` (steady) and `+74.7` (unsteady, where the sensitivity at the `local`
-  node even had the wrong sign); with the gradient of the value it is `+4.5e-4`
-  and `-2.8e-5`, the latter first-order truncation. The tolerances, `1e-2` (the
-  smallest-perturbation tolerance `viscous_dissipation.case` had before its
-  `end_time` was raised to 5.0) and `1e-3`, lie between the two. Whenever the
-  cases or the selection of the `local` node change, confirm again that both
-  fail with the masked full weak Laplacian as the forcing.
+  node even had the wrong sign); with the gradient of the value it was
+  `+4.5e-4` and is `-2.8e-5`, the latter first-order truncation. The
+  tolerances, `1e-2` (the smallest-perturbation tolerance
+  `viscous_dissipation.case` had before its `end_time` was raised to 5.0) and
+  `1e-3`, lie between the two. The steady values were measured at an
+  `end_time` of 0.1. The steady case runs the steady adjoint, which is exact
+  only at a steady forward state, so it now runs to `end_time = 0.8`: at 0.1
+  the run was mid-transient and the extrapolated errors along `void` and
+  `solid` were `-1.57e-2` and `-1.02e-2`, above the tolerance. At 0.8 the
+  start residuals of the last step are `1.6e-3` (pressure) and `1.2e-4`
+  (x-velocity), against `1.0` and `6.1e-2` at 0.1, the `local` error is
+  `-1.04e-4` at the smallest step (`-3.1e-6` extrapolated), and no
+  extrapolated error exceeds `2.8e-5`. The forcing that masks the full weak
+  Laplacian has not been re-run at 0.8. Whenever the cases or the selection
+  of the `local` node change, confirm again that both fail with the masked
+  full weak Laplacian as the forcing.
 - `unsteady_restart_sensitivity`, a pFUnit test (`unsteady_restart.pf`) on
   `unsteady_brinkman_dissipation.case`, restarted through `case.restart_file`
   from a Neko checkpoint file. A restarted run starts from the time of the
