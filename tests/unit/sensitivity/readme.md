@@ -714,10 +714,12 @@ are read from the `local` block of the CSV file.
   does; its finite-difference check passes in its own right, at an error of
   `4.1e-4` at the smallest perturbation against the case's `1e-2`
   tolerance. It does not need `viscous_dissipation_variable_dt.case`'s
-  fixed first step to keep that error small: `Re = 0.1` drives the forward
-  run to a genuine steady state (the `steady` component's `tol = 1e-8`)
-  well inside `end_time = 0.1`, so there is no unconverged, design-dependent
-  tail for the missing cap to leave exposed.
+  fixed first step to keep that error small. The forward run does not reach
+  a steady state by `end_time = 0.1`: the `steady` component (`tol = 1e-8`)
+  never freezes it, every run takes all 25 steps, and at the last step the
+  start residual of the pressure is `0.22` and that of the x-velocity
+  `1.4e-2`. The extrapolated errors are nonetheless at most `6.2e-4`, 0.06 of
+  the tolerance, along every direction.
 - The guard against a variable timestep in an unsteady problem
   (`unsteady_variable_timestep.case`), and the same guard with `timestep`
   also missing (`unsteady_variable_timestep_without_timestep.case`), to
