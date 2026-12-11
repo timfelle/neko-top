@@ -368,6 +368,12 @@ and the sweep passes if either certifies that `|C| <= fd_test_tolerance`:
   Richardson extrapolation and cross-checked against a three-term fit (a
   disagreement warns, it does not fail).
 
+The criterion's refusals of a sweep it cannot read are tested by the
+`fd_criterion_reject_*` group (`tests/unit/fd_criterion/`), which runs the
+criterion on a bad sweep in each of four scenarios, `duplicate_magnitude`,
+`nan`, `mixed_sign` and `order_tolerance`, and passes only if the run fails
+(`WILL_FAIL`).
+
 Anything else is `INCONCLUSIVE`, which is a **loud failure saying the sweep is
 inadequate** — deliberately a different statement from the gradient being
 wrong, because conflating the two is how a bad sweep gets read as a bad
@@ -557,9 +563,11 @@ sizes the error to three times the bound of the direction it is aimed at:
   pairing has one sign;
 - `local`: the same on the copies of the `local` node alone, with the bound
   of `local`;
-- `orthogonal`: an error along `void` with its components along `gradient`
-  and `local` removed, so that those two pairings do not change and `void`
-  has to catch it;
+- `orthogonal`: an error along `void`, applied only where the assembled
+  sensitivity is non-zero (inside the design domain), with its components
+  along `gradient` and `local` removed, so that those two pairings do not
+  change and `void` has to catch it. Outside the domain the error would be
+  an `exterior` one;
 - `exterior`: an error along `void` where the assembled sensitivity is
   exactly zero, as outside a design mask. No other direction moves those
   nodes.
@@ -571,21 +579,41 @@ relative to its normaliser. The registered tests (in `CMakeLists.txt`, on
 `unsteady_brinkman_dissipation_masked` and, for the strict criterion,
 `volume`) pass only if the run fails on the direction the error is aimed at:
 
-- `unsteady_brinkman_dissipation_masked_inject_{scale,local,orthogonal,
-  exterior}_rejected`;
-- `volume_inject_exterior_rejected`, which also fails if any direction other
-  than `void` fails;
-- `fd_unknown_injection_rejected`.
+- `unsteady_brinkman_dissipation_masked_inject_scale_rejected`: must fail on
+  `gradient` and on `local`;
+- `unsteady_brinkman_dissipation_masked_inject_local_rejected`: must fail on
+  `local`;
+- `unsteady_brinkman_dissipation_masked_inject_orthogonal_rejected`: must
+  fail on `void`, and also fails (`FAIL_REGULAR_EXPRESSION`) if `gradient` or
+  `local` goes red, since that would mean the components were not removed;
+- `unsteady_brinkman_dissipation_masked_inject_exterior_rejected`: must fail
+  on `void`;
+- `volume_inject_exterior_rejected`: the strict case; must fail on `void`,
+  and also fails if `solid`, `gradient` or `local` does;
+- `fd_unknown_injection_rejected`: an injection value the hook does not
+  know is refused.
 
 What each of these must and must not see is stated in the comment above it in
 `CMakeLists.txt`, which is the place to look when a direction's role in them
 changes.
 
-The same file registers tests for the settings the check refuses before the
-first perturbed solve (`fd_*_rejected`): a removed key or variable, a missing
-`fd_test_tolerance`, a step above 0.5 or not positive, two steps closer than
-a ratio of 1.3, an unknown, repeated or empty list of directions, a strict
-case whose global ladder is too short, and a direction with an empty support.
+The same file registers these tests for the settings the check refuses, each
+before the first perturbed solve, each passing only if the run stops with the
+named message:
+
+- `fd_removed_key_rejected`: the key `fd_test_central_difference`;
+- `fd_removed_environment_rejected`: `NEKO_TOP_FD_PROBE_INDEX`;
+- `fd_missing_tolerance_rejected`: no `fd_test_tolerance`;
+- `fd_step_above_half_rejected`: a step above 0.5;
+- `fd_step_not_positive_rejected`: a step of zero;
+- `fd_step_ratio_rejected`: two steps closer than a ratio of 1.3;
+- `fd_unknown_direction_rejected`, `fd_repeated_direction_rejected` and
+  `fd_no_direction_rejected`: a direction list with an unknown name, a name
+  twice, or no name;
+- `fd_strict_ladder_too_short_rejected`: a strict case (`volume`) with a
+  three-step global ladder;
+- `fd_empty_support_rejected`: a design with no part above 0.5, which gives
+  `solid` nothing to move.
 
 ## Components covered {#fd_sensitivity_test_components}
 
