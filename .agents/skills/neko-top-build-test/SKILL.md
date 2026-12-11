@@ -35,8 +35,10 @@ script (`find_neko`). A first run builds Neko too: expect tens of minutes.
 Without `-j`, every build step (Neko-TOP, Neko and any dependency
 `setup.sh` builds) runs with as many jobs as the build tool chooses, which
 can exhaust a small machine's memory: pass `-j N` there. `run.sh` builds the
-`Examples` target with `-p N` jobs, the same `N` as its MPI ranks, and
-without a limit when `-p` is not given.
+`Examples` target without a limit; build it beforehand with `./setup.sh -e
+-j N` or `cmake --build build --target Examples --parallel <N>`, and the
+build in `run.sh` has nothing left to compile. `setup.sh` passes
+`-DBUILD_TESTING` from `-t` on every run, so add `-t` to keep the tests.
 
 `NEKO_DIR` is both the Neko source checkout and its install prefix; `setup.sh`
 may configure, build and install Neko in place there (`find_neko`: when the

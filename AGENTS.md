@@ -43,8 +43,9 @@ Fortran 2008, built with CMake. Documentation: `documentation/pages/`
   `logs/<example>/`; `.agents/skills/neko-top-case-setup/SKILL.md` says how
   to read the result.
 - Builds run with as many parallel jobs as the build tool chooses. On a
-  machine with little memory limit them: `./setup.sh -j N`, and `./run.sh -p
-  N`, whose rank count also limits its build of the examples.
+  machine with little memory pass `./setup.sh -j N`, and build the examples
+  beforehand (`./setup.sh -e -j N`, or `cmake --build build --target
+  Examples --parallel N`), so that the build in `run.sh` has nothing left.
 
 ## Writing tests
 - Suite: `ctest --test-dir build -LE sensitivity_slow` after `cmake --build

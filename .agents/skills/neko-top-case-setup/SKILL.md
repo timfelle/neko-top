@@ -101,20 +101,21 @@ schemas, if its checkout has them (`$NEKO_DIR/doc/schemas/`), cover only the
   collects files with it; without it `prepare.sh` is not staged, so an
   example that generates its mesh fails on the missing mesh) and `python3`
   (the `prepare.sh` of the rugby-ball examples). It rebuilds the `Examples`
-  target (every example) only if `build/` exists, with `-p N` parallel jobs
-  (no limit without `-p`).
+  target (every example) only if `build/` exists, with no job limit; on a
+  machine with little memory build it beforehand (`cmake --build build
+  --target Examples --parallel <N>`, see `neko-top-build-test`).
 - `./run.sh <name>`: `<name>` is a folder under `examples/` (runs every case
   file in it), or `<folder>/<case-file-stem>`; a bare case-file name matches
   only files directly in `examples/`. A name that matches nothing stops the
   script with exit status 1 before anything is built or run, and the message
   suggests `<folder>/<case-file-stem>` names that would match. `./run.sh -h`
   lists the `.case` files under `examples/`.
-- `-p N` (or `NPROCS=N`) sets the MPI ranks and the build jobs, `-r` reruns
-  an example that has results, `--dry-run` prepares without running. The
-  ranks only reach the `mpirun` branch of `scripts/functions.sh` (`run`);
-  where `srun` exists it is used instead. Without `-p`, `mpirun` gets one
-  rank per listed GPU (`CUDA_VISIBLE_DEVICES`) or else per physical core of
-  the machine: pass `-p` for a small case.
+- `-p N` (or `NPROCS=N`) sets the MPI ranks, `-r` reruns an example that
+  has results, `--dry-run` prepares without running. The ranks only reach
+  the `mpirun` branch of `scripts/functions.sh` (`run`); where `srun`
+  exists it is used instead. Without `-p`, `mpirun` gets one rank per listed
+  GPU (`CUDA_VISIBLE_DEVICES`) or else per physical core of the machine:
+  pass `-p` for a small case.
 - The `topopt` driver (`sources/drivers/topopt.f90`) takes the case file as
   its first argument and stops with `Missing parameter file` without one.
   Examples select it with `DRIVER_TYPE "topopt"` in their `CMakeLists.txt`.
