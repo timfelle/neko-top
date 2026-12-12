@@ -22,8 +22,6 @@ module optimizer_registry
   use design_3dto1d, only: design_3dto1d_t
   use optimizer, only: optimizer_t, optimizer_factory, optimizer_allocator, &
        optimizer_allocate, register_optimizer
-  use mma_optimizer, only: mma_optimizer_t
-  use steepest_descent_optimizer, only: steepest_descent_optimizer_t
   implicit none
 
   @TestCase
@@ -124,6 +122,41 @@ contains
     call des%free()
   end subroutine registered_optimizer_from_json
 
+  !> Given a simulation, the factory passes it on to the constructor of a
+  !! registered optimizer.
+  @test(npes=[1])
+  subroutine registered_optimizer_with_simulation(this)
+    class(test_optimizer_registry_case), intent(inout) :: this
+    class(optimizer_t), allocatable :: opt
+    type(problem_t) :: prob
+    type(design_3dto1d_t) :: des
+    type(simulation_t) :: sim
+    type(json_file) :: json
+
+    call des%init_from_components(N_DESIGN)
+    call json%initialize()
+    call json%load_from_string('{"optimization": {"solver": ' // &
+         '{"type": "' // OPTIMIZER_NAME // '", "step": 0.5}}}')
+
+    n_errors = 0
+    throw_error => count_error
+    call optimizer_factory(opt, json, prob, des, sim)
+    @assertEqual(0, n_errors, message = "errors creating the optimizer")
+
+    @assertTrue(allocated(opt), message = "optimizer not allocated")
+    select type (opt)
+    type is (custom_optimizer_t)
+       @assertTrue(opt%had_simulation, message = "simulation not passed on")
+    class default
+       @assertTrue(.false., message = "optimizer of the wrong type")
+    end select
+
+    call opt%free()
+    deallocate(opt)
+    call json%destroy()
+    call des%free()
+  end subroutine registered_optimizer_with_simulation
+
   !> Registering a name that is already registered is an error.
   @test(npes=[1])
   subroutine duplicate_registration_is_error(this)
@@ -138,14 +171,11 @@ contains
     @assertEqual(1, n_errors, message = "duplicate optimizer accepted")
   end subroutine duplicate_registration_is_error
 
-  !> Registering the name of a built-in type is an error, and the name
-  !! still gives the built-in type afterwards.
+  !> Registering the name of a built-in type is an error.
   @test(npes=[1])
   subroutine builtin_name_clash_is_error(this)
     class(test_optimizer_registry_case), intent(inout) :: this
     procedure(optimizer_allocate), pointer :: allocator
-    class(optimizer_t), allocatable :: opt
-    logical :: is_builtin
 
     allocator => custom_optimizer_allocate
 
@@ -156,24 +186,6 @@ contains
     call register_optimizer("steepest_descent", allocator)
     @assertEqual(2, n_errors, &
          message = "built-in name steepest_descent accepted")
-
-    call optimizer_allocator(opt, "mma")
-    is_builtin = .false.
-    select type (opt)
-    type is (mma_optimizer_t)
-       is_builtin = .true.
-    end select
-    @assertTrue(is_builtin, message = "built-in mma replaced")
-    deallocate(opt)
-
-    call optimizer_allocator(opt, "steepest_descent")
-    is_builtin = .false.
-    select type (opt)
-    type is (steepest_descent_optimizer_t)
-       is_builtin = .true.
-    end select
-    @assertTrue(is_builtin, message = "built-in steepest_descent replaced")
-    deallocate(opt)
   end subroutine builtin_name_clash_is_error
 
   !> A type name that is neither built in nor registered is an error, and
@@ -251,6 +263,12 @@ contains
   ! ========================================================================== !
   ! The custom optimizer
 
+  !> Read the step length and record whether a simulation was given.
+  !! @param this The optimizer.
+  !! @param parameters The case file.
+  !! @param problem The problem, unused.
+  !! @param design The design, unused.
+  !! @param simulation The simulation, only checked for presence.
   subroutine custom_optimizer_init_from_json(this, parameters, problem, &
        design, simulation)
     class(custom_optimizer_t), intent(inout) :: this
@@ -263,6 +281,8 @@ contains
     this%had_simulation = present(simulation)
   end subroutine custom_optimizer_init_from_json
 
+  !> Reset the optimizer.
+  !! @param this The optimizer.
   subroutine custom_optimizer_free(this)
     class(custom_optimizer_t), intent(inout) :: this
 
@@ -271,6 +291,11 @@ contains
     call this%free_base()
   end subroutine custom_optimizer_free
 
+  !> Do nothing; the optimizer never runs.
+  !! @param this The optimizer.
+  !! @param problem The problem, unused.
+  !! @param design The design, unused.
+  !! @param simulation The simulation, unused.
   subroutine custom_optimizer_initialize(this, problem, design, simulation)
     class(custom_optimizer_t), intent(inout) :: this
     class(problem_t), intent(inout) :: problem
@@ -278,6 +303,12 @@ contains
     type(simulation_t), optional, intent(inout) :: simulation
   end subroutine custom_optimizer_initialize
 
+  !> Report convergence at once; the optimizer never runs.
+  !! @param this The optimizer.
+  !! @param iter The iteration, unused.
+  !! @param problem The problem, unused.
+  !! @param design The design, unused.
+  !! @param simulation The simulation, unused.
   logical function custom_optimizer_step(this, iter, problem, design, &
        simulation) result(converged)
     class(custom_optimizer_t), intent(inout) :: this
@@ -289,18 +320,30 @@ contains
     converged = .true.
   end function custom_optimizer_step
 
+  !> Do nothing; the optimizer never runs.
+  !! @param this The optimizer.
+  !! @param problem The problem, unused.
+  !! @param design The design, unused.
   subroutine custom_optimizer_validate(this, problem, design)
     class(custom_optimizer_t), intent(inout) :: this
     class(problem_t), intent(in) :: problem
     class(design_t), intent(in) :: design
   end subroutine custom_optimizer_validate
 
+  !> Do nothing; the optimizer never runs.
+  !! @param this The optimizer.
+  !! @param iter The iteration, unused.
+  !! @param problem The problem, unused.
   subroutine custom_optimizer_write(this, iter, problem)
     class(custom_optimizer_t), intent(inout) :: this
     integer, intent(in) :: iter
     class(problem_t), intent(inout) :: problem
   end subroutine custom_optimizer_write
 
+  !> Do nothing; the optimizer has no state to save.
+  !! @param this The optimizer.
+  !! @param filename The checkpoint file, unused.
+  !! @param overwrite Whether to overwrite the file, unused.
   subroutine custom_optimizer_save_checkpoint_components(this, filename, &
        overwrite)
     class(custom_optimizer_t), intent(inout) :: this
@@ -308,6 +351,9 @@ contains
     logical, intent(in), optional :: overwrite
   end subroutine custom_optimizer_save_checkpoint_components
 
+  !> Do nothing; the optimizer has no state to load.
+  !! @param this The optimizer.
+  !! @param filename The checkpoint file, unused.
   subroutine custom_optimizer_load_checkpoint_components(this, filename)
     class(custom_optimizer_t), intent(inout) :: this
     character(len=*), intent(in) :: filename

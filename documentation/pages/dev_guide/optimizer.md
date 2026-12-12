@@ -147,7 +147,7 @@ optimizer to `neko-top` itself.
 2. Register it in the factory submodule,
    `sources/optimizer/optimizer_factory.f90`: add its case-file type string
    to the `KNOWN_TYPES` array (used in the error message when `type` is
-   unrecognized) and add a matching `case` branch in `optimizer_allocator`
+   unrecognised) and add a matching `case` branch in `optimizer_allocator`
    that allocates the new type. `optimizer_factory` then calls its
    `init_from_json`.
 3. Add its sources to `sources/optimizer/CMakeLists.txt`. Any CUDA/HIP
