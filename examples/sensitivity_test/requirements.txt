@@ -1,2 +1,7 @@
 numpy
 h5py
+ipykernel
+matplotlib
+pandas
+nbformat
+nbconvert
