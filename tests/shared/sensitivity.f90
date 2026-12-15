@@ -128,6 +128,10 @@ module sensitivity
   !! different sweep from the one that was asked for.
   integer, parameter :: fd_env_truncated = -1
 
+  !> Field separator of the CSV files the check writes, named once so that
+  !! the rows and their headers cannot disagree about it.
+  character(len=1), parameter :: fd_csv_sep = ','
+
   !> Default steps of `local`: four points spanning three decades, the
   !! historical sweep. Its smallest step is the one the historical check
   !! asserted at.
@@ -808,7 +812,7 @@ contains
        call fd_size_injection(inject, e, dirs(FD_DIR_VOID), &
             settings%tolerance, n)
     case default
-       call neko_error(env_name // '="' // trim(env_value) // '" is not ' // &
+       call neko_error(env_name // ' = "' // trim(env_value) // '" is not ' // &
             'a known injection; the known ones are "scale", "local", ' // &
             '"orthogonal" and "exterior".')
     end select
@@ -823,7 +827,7 @@ contains
     if (pe_rank .eq. 0) then
        write(*, '(A)') ' FD INJECTION: ******************************' // &
             '************************'
-       write(*, '(A)') ' FD INJECTION: TEST ONLY -- ' // env_name // '=' &
+       write(*, '(A)') ' FD INJECTION: TEST ONLY -- ' // env_name // ' = ' &
             // trim(inject) // ' adds an error to the sensitivity.'
        write(*, '(A)') ' FD INJECTION: This run must FAIL.'
     end if
@@ -833,9 +837,9 @@ contains
        call fd_pair_direction(dirs(k), sensitivities%x, n, s_max)
        if (pe_rank .eq. 0) then
           write(*, '(A,A8,A,ES12.4,A,ES24.16E3)') ' FD INJECTION: ', &
-               fd_direction_names(k), ' change of D / N =', &
+               fd_direction_names(k), ' change of D / N = ', &
                dirs(k)%sign * (dirs(k)%pairing - old_pairing) / &
-               dirs(k)%scale, '  N =', dirs(k)%scale
+               dirs(k)%scale, '  N = ', dirs(k)%scale
        end if
     end do
     if (pe_rank .eq. 0) then
@@ -857,7 +861,7 @@ contains
     integer, intent(in) :: k
 
     if (.not. settings%use_direction(k)) then
-       call neko_error('NEKO_TOP_FD_INJECT=' // trim(inject) // ' needs ' &
+       call neko_error('NEKO_TOP_FD_INJECT = ' // trim(inject) // ' needs ' &
             // 'the direction ' // trim(fd_direction_names(k)) // '.')
     end if
 
@@ -904,7 +908,7 @@ contains
 
     seen = glsc2(e, dir%d, n)
     if (.not. (abs(seen) .gt. 0.0_rp)) then
-       call neko_error('NEKO_TOP_FD_INJECT=' // trim(inject) // ' has ' // &
+       call neko_error('NEKO_TOP_FD_INJECT = ' // trim(inject) // ' has ' // &
             'no component along ' // trim(fd_direction_names(dir%id)) // &
             ' on this design.')
     end if
@@ -965,14 +969,14 @@ contains
        call neko_error('compute_sensitivity: the sensitivity vector is ' // &
             'shorter than the design')
     end if
-    call fd_sync_to_host(sensitivities)
+    call sensitivities%copy_from(DEVICE_TO_HOST, sync = .true.)
     call fd_require_sensitivity(sensitivities)
 
     call design_vector%init(n)
     call design_perturbed%init(n)
     call constraint_vec%init(problem%get_n_constraints())
     call des%get_values(design_vector)
-    call fd_sync_to_host(design_vector)
+    call design_vector%copy_from(DEVICE_TO_HOST, sync = .true.)
 
     if (is_objective) then
        call problem%get_objective_value(f0)
@@ -1008,9 +1012,9 @@ contains
     call des%get_x(cx)
     call des%get_y(cy)
     call des%get_z(cz)
-    call fd_sync_to_host(cx)
-    call fd_sync_to_host(cy)
-    call fd_sync_to_host(cz)
+    call cx%copy_from(DEVICE_TO_HOST, sync = .true.)
+    call cy%copy_from(DEVICE_TO_HOST, sync = .true.)
+    call cz%copy_from(DEVICE_TO_HOST, sync = .true.)
     call fd_smooth_weight(cx%x, cy%x, cz%x, n, weight%x)
     ! Exactly single-valued, whatever the coordinates of the copies hold.
     call fd_assemble(gs_h, weight)
@@ -1019,8 +1023,8 @@ contains
     if (pe_rank .eq. 0) then
        write(*, '(A,A)') ' FD check: target ', &
             trim(fd_base_name(file_name)) // trim(suffix)
-       write(*, '(A,ES24.16E3,A,ES24.16E3)') ' FD check: F0 =', f0, &
-            '   largest |s| =', s_max
+       write(*, '(A,ES24.16E3,A,ES24.16E3)') ' FD check: F0 = ', f0, &
+            '   largest |s| = ', s_max
     end if
 
     ! ---- Directions and their pairings -------------------------------------
@@ -1096,8 +1100,8 @@ contains
                dirs(k)%sign * dirs(k)%pairing) / dirs(k)%scale
           if (pe_rank .eq. 0) then
              write(*, '(A,A8,A,ES12.4,A,ES24.16E3,A,ES24.16E3)') &
-                  ' FD row: ', fd_direction_names(k), ' h =', &
-                  dirs(k)%sign * steps(ip, k), '  F =', f, '  error =', &
+                  ' FD row: ', fd_direction_names(k), ' h = ', &
+                  dirs(k)%sign * steps(ip, k), '  F = ', f, '  error = ', &
                   errors(ip, k)
           end if
        end do
@@ -1113,7 +1117,7 @@ contains
             constraint_index, i_write, constraint_vec, restored)
        if (pe_rank .eq. 0) then
           write(*, '(A,ES15.6E3)') ' FD check: baseline restored; ' // &
-               're-evaluated functional minus stored baseline =', &
+               're-evaluated functional minus stored baseline = ', &
                restored - f0
        end if
     end if
@@ -1247,7 +1251,7 @@ contains
             recv(3), ')'
        write(*, '(A,3ES15.6E3,A,F10.6,A,ES24.16E3,A,I0)') &
             ' FD local: location', total(1:3), ', design value', &
-            total(4), ', s =', total(5), ', copies ', nint(total(6))
+            total(4), ', s = ', total(5), ', copies ', nint(total(6))
     end if
 
   end subroutine fd_local_omega
@@ -1319,16 +1323,16 @@ contains
 
     if (pe_rank .eq. 0) then
        write(*, '(A,A8,A,ES24.16E3,A,ES24.16E3)') ' FD direction ', name, &
-            ' D =', dir%sign * dir%pairing, '  S =', dir%abs_pairing
+            ' D = ', dir%sign * dir%pairing, '  S = ', dir%abs_pairing
        write(*, '(A,A8,A,ES24.16E3,A,ES12.4,A,ES12.4)') ' FD direction ', &
-            name, ' N =', dir%scale, '  kappa =', dir%kappa, '  K_dir =', &
+            name, ' N = ', dir%scale, '  kappa = ', dir%kappa, '  K_dir = ', &
             abs(f0) / dir%scale
        write(*, '(A,A8,A,I0,A,I0,A,F5.1)') ' FD direction ', name, &
             ' active nodes = ', nint(dir%n_active), &
             '  disagreeing design copies at nodes = ', nint(disagree), &
-            '  reporting sign =', dir%sign
+            '  reporting sign = ', dir%sign
        if (dir%id .eq. FD_DIR_GRADIENT) then
-          write(*, '(A,F5.1)') ' FD direction gradient c_g =', c_g
+          write(*, '(A,F5.1)') ' FD direction gradient c_g = ', c_g
        end if
     end if
 
@@ -1393,8 +1397,11 @@ contains
     real(kind=rp), intent(in) :: extrap2(:, :), extrap3(:, :)
     real(kind=rp), intent(in) :: f0
 
-    character(len=*), parameter :: header = 'direction,perturbation,F0,' // &
-         'F,pairing,scale,dFdx,error,error_extrapolated,error_extrapolated3'
+    character(len=1), parameter :: sep = fd_csv_sep
+    character(len=*), parameter :: header = &
+         'direction' // sep // 'perturbation' // sep // 'F0' // sep // &
+         'F' // sep // 'pairing' // sep // 'scale' // sep // 'dFdx' // sep // &
+         'error' // sep // 'error_extrapolated' // sep // 'error_extrapolated3'
     character(len=*), parameter :: row_format = '(I0,9(",",ES24.16E3))'
     integer :: unit_id, ios, k, ip, write_status(1)
     logical :: exists
@@ -1599,9 +1606,7 @@ contains
     type(fd_verdict_t), intent(in) :: verdict
     integer, intent(out) :: write_status
 
-    !> Field separator, written as a named constant rather than inline so
-    !! that the row and its header cannot disagree about it.
-    character(len=1), parameter :: sep = ','
+    character(len=1), parameter :: sep = fd_csv_sep
     character(len=*), parameter :: header = &
          'direction' // sep // 'p_hat' // sep // 'C_hat' // sep // &
          'branch' // sep // &
@@ -1751,21 +1756,6 @@ contains
     end do
 
   end subroutine fd_lowercase
-
-  !> Copy a vector's device buffer back to the host, if there is one.
-  !!
-  !! Every reduction and loop in this module works on the host array, so a
-  !! device build has to synchronise first.
-  !!
-  !! @param vec The vector to synchronise.
-  subroutine fd_sync_to_host(vec)
-    type(vector_t), intent(inout) :: vec
-
-    if (NEKO_BCKND_DEVICE .eq. 1) then
-       call device_memcpy(vec%x, vec%x_d, vec%size(), DEVICE_TO_HOST, .true.)
-    end if
-
-  end subroutine fd_sync_to_host
 
   !> Count the blank-separated tokens in a string.
   !! @param string The string to inspect.
