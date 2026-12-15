@@ -71,7 +71,7 @@ module adjoint_scalar_pnpn
   use scratch_registry, only : neko_scratch_registry
   use time_state, only : time_state_t
   use bc, only : bc_t, BC_DIRICHLET
-  use mpi_f08, only: MPI_INTEGER, MPI_SUM, MPI_MAX
+  use mpi_f08, only: MPI_INTEGER, MPI_SUM, MPI_MAX, MPI_Allreduce
   implicit none
   private
 
@@ -252,6 +252,9 @@ contains
          ulag, vlag, wlag, dtlag, &
          tlag, time_scheme, .not. advection, &
          this%s_adj_lag)
+
+    nullify(bc_i)
+
   end subroutine adjoint_scalar_pnpn_init
 
   !> Register this scalar scheme with the checkpoint.
@@ -334,6 +337,11 @@ contains
     call this%abx2%free()
 
     call this%advs%free()
+
+    if (allocated(this%adv)) then
+       call this%adv%free()
+       deallocate(this%adv)
+    end if
 
     if (allocated(this%Ax)) then
        deallocate(this%Ax)
@@ -601,6 +609,8 @@ contains
           end if
        end do
     end if
+
+    nullify(bc_object, bc_i)
   end subroutine adjoint_scalar_pnpn_setup_bcs_
 
 end module adjoint_scalar_pnpn
