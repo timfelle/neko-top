@@ -14,8 +14,10 @@
 # --  Technical Options
 
 # Queue name
+#SBATCH --job-name=static_mixer_vis
 #SBATCH --account=project_465002485
 #SBATCH --partition=lumid
+#SBATCH --dependency=singleton
 
 # Ask for n cores placed on R host.
 #SBATCH --tasks=8
@@ -45,24 +47,27 @@ export OMP_NUM_THREADS=$SLURM_CPUS_PER_TASK
 source ~/Software/load.sh
 cd ~/Projects/neko-top
 
-result_root=results/static_mixer/petsc
+result_root=results/static_mixer
 gifmaker=scripts/python/gif_maker.py
 visualiser=examples/static_mixer/visualise.py
 
-experiments=(
-    64_re_1000_pe_1000
-    128_re_1000_pe_1000
-    128_re_1500_pe_1500
-)
+experiments=$(find $result_root -type d | sort)
+
 colors=(
     black
     white
 )
 
 for exp in "${experiments[@]}"; do
+    exp=${exp##$result_root/}
     if [[ ! -d "$result_root/$exp" ]]; then
         echo "Results for experiment $exp not found. Skipping visualization."
         continue
+    elif [[ ! -f "$result_root/$exp/brinkman_0.vtkhdf" ]]; then
+        echo "Required file brinkman_0.vtkhdf for experiment $exp not found. Skipping visualization."
+        continue
+    else
+        echo "Visualizing results for experiment $exp."
     fi
 
     for color in "${colors[@]}"; do
