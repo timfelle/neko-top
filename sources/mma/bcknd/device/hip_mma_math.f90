@@ -56,6 +56,10 @@ module hip_mma_math
        integer(c_int) :: info
      end subroutine hipSOLVER_wrapper
 
+     subroutine hipSOLVER_wrapper_free() &
+          bind(c, name = 'hipSOLVER_wrapper_free')
+     end subroutine hipSOLVER_wrapper_free
+
      subroutine hip_custom_solver(A_d, b_d, n, info) &
           bind(c, name = 'hip_custom_solver')
        import c_int, c_ptr
@@ -87,7 +91,8 @@ module hip_mma_math
        integer(c_int) :: offset, n
      end subroutine delta_1dbeam_hip
 
-     subroutine hip_Hess(Hess_d, hijx_d, Ljjxinv_d, n, m) bind(c, name = 'hip_Hess')
+     subroutine hip_Hess(Hess_d, hijx_d, Ljjxinv_d, n, m) &
+          bind(c, name = 'hip_Hess')
        import c_int, c_ptr
        type(c_ptr), value :: Hess_d, hijx_d, Ljjxinv_d
        integer(c_int) :: n, m
