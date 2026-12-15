@@ -80,6 +80,10 @@ module cuda_mma_math
        integer(c_int) :: info
      end subroutine cuSOLVER_wrapper
 
+     subroutine cuSOLVER_wrapper_free() &
+          bind(c, name = 'cuSOLVER_wrapper_free')
+     end subroutine cuSOLVER_wrapper_free
+
      subroutine delta_1dbeam_cuda(Delta_d, L_total, Le, offset, n) &
           bind(c, name = 'delta_1dbeam_cuda')
        import c_rp, c_int, c_ptr
@@ -88,7 +92,8 @@ module cuda_mma_math
        integer(c_int) :: offset, n
      end subroutine delta_1dbeam_cuda
 
-     subroutine cuda_Hess(Hess_d, hijx_d, Ljjxinv_d, n, m) bind(c, name = 'cuda_Hess')
+     subroutine cuda_Hess(Hess_d, hijx_d, Ljjxinv_d, n, m) &
+          bind(c, name = 'cuda_Hess')
        import c_int, c_ptr
        type(c_ptr), value :: Hess_d, hijx_d, Ljjxinv_d
        integer(c_int) :: n, m

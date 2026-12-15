@@ -54,6 +54,7 @@ submodule (mma) mma_device
   use comm, only: neko_comm, pe_rank, mpi_real_precision
   use mpi_f08, only: MPI_IN_PLACE, MPI_MAX, MPI_MIN
   use profiler, only: profiler_start_region, profiler_end_region
+  use logger, only: LOG_SIZE
   use, intrinsic :: ieee_arithmetic, only: ieee_is_nan
 
   implicit none
@@ -77,6 +78,8 @@ contains
        call neko_error("The MMA object is not initialized.")
     end if
 
+    call profiler_start_region("MMA update")
+
     call profiler_start_region("MMA gensub")
     ! generate a convex approximation of the problem
     call mma_gensub_device(this, iter, x, df0dx, fval, dfdx)
@@ -92,6 +95,8 @@ contains
        call neko_error("Unrecognized subsolver for MMA in mma_device.")
     end if
     call profiler_end_region("MMA subsolve")
+
+    call profiler_end_region("MMA update")
 
     this%is_updated = .true.
   end subroutine mma_update_device
@@ -165,8 +170,8 @@ contains
     call this%scratch%relinquish(ind)
   end subroutine mma_dip_KKT_device
 
-  !> Implementation of the KKT residual computation for dual primal interior
-  ! point method (pdip) subsolve of MMA algorithm.
+  !> Implementation of the KKT residual computation for primal-dual interior
+  !! point method (pdip) subsolve of MMA algorithm.
   module subroutine mma_pdip_KKT_device(this, x, df0dx, fval, dfdx)
     class(mma_t), intent(inout) :: this
     type(c_ptr), intent(in) :: x, df0dx, fval, dfdx
@@ -243,6 +248,11 @@ contains
          rezeta**2 + &
          device_norm(res%x_d, this%m) &
          ) + re_sq_norm)
+
+    ! device_maxval, MAXVAL and MPI_MAX can drop a NaN, which would then read
+    ! as convergence. The 2-norm keeps it on every rank: its distributed part
+    ! is reduced with MPI_SUM, and the rest is replicated.
+    if (ieee_is_nan(this%residunorm)) this%residumax = this%residunorm
 
     call this%scratch%relinquish(ind)
   end subroutine mma_pdip_KKT_device
@@ -324,6 +334,9 @@ contains
     ! ------------------------------------------------------------------------ !
     ! Computing bi as defined in page 5
 
+    ! A rank without design variables does not write bi, and must add zero
+    ! to the sum over the ranks below
+    call device_cfill(this%bi%x_d, 0.0_rp, this%m)
     call device_mma_gensub4(x, this%low%x_d, this%upp%x_d, this%pij%x_d, &
          this%qij%x_d, this%n, this%m, this%bi%x_d)
 
@@ -339,7 +352,7 @@ contains
     call this%scratch%relinquish(ind)
   end subroutine mma_gensub_device
 
-  !> solve the subproblem defined by this%pij, this%qij, etc. using dual-primal
+  !> solve the subproblem defined by this%pij, this%qij, etc. using primal-dual
   !! interior point method
   subroutine mma_subsolve_pdip_device(this, designx_d)
     class(mma_t), intent(inout) :: this
@@ -360,6 +373,7 @@ contains
     type(matrix_t), pointer :: AA
 
     integer :: info
+    character(len=LOG_SIZE) :: log_buf
     real(kind=rp) :: re_sq_norm
 
     integer :: ind(35)
@@ -427,7 +441,7 @@ contains
          mpi_real_precision, mpi_min, neko_comm, ierr)
 
     ! ------------------------------------------------------------------------ !
-    ! The main loop of the dual-primal interior point method.
+    ! The main loop of the primal-dual interior point method.
 
     do while (epsi .gt. minimal_epsilon)
 
@@ -569,6 +583,9 @@ contains
           !--------------------------------------------------------------------!
           ! for MPI computation of bb
 
+          ! A rank without design variables does not write bb, and must add
+          ! zero to the sum over the ranks below
+          call device_cfill(bb%x_d, 0.0_rp, this%m + 1)
           call device_bb(bb%x_d, GG%x_d, delx%x_d, diagx%x_d, this%n, &
                this%m)
 
@@ -605,8 +622,9 @@ contains
           ! Device solve for the linear system
           call device_solve_linear_system(AA%x_d, bb%x_d, this%m + 1, info)
           if (info .ne. 0) then
-             call neko_error("Linear solver failed on the device in  " // &
-                  "mma_subsolve_pdip")
+             write(log_buf, '(A,I0)') "Linear solver failed on the " // &
+                  "device in mma_subsolve_pdip, info = ", info
+             call neko_error(trim(log_buf))
           end if
 
           call device_copy(dlambda%x_d, bb%x_d, this%m)
@@ -804,10 +822,19 @@ contains
 
     !free all the initiated variables in this subroutine
     call this%scratch%relinquish(ind)
+
+    nullify(y, lambda, s, mu, rey, relambda, remu, res, dely, dellambda, dy, &
+         dlambda, ds, dmu, yold, lambdaold, sold, muold, x, xsi, eta, rex, &
+         rexsi, reeta, delx, diagx, dx, dxsi, deta, xold, xsiold, etaold, bb, &
+         GG, AA)
   end subroutine mma_subsolve_pdip_device
 
   !> solve the subproblem defined by this%pij, this%qij, etc. using dual
   !! interior point method
+  !! @note With mma.bisection, the Newton iteration on the multiplier of
+  !! a single constraint is safeguarded by a bracket and bisection. An
+  !! epsilon level that ends at max_iter is reported in the log, see
+  !! @ref MMA_dip_safeguard.
   subroutine mma_subsolve_dip_device(this, designx_d)
     class(mma_t), intent(inout) :: this
     type(c_ptr), intent(in) :: designx_d
@@ -825,8 +852,17 @@ contains
     type(matrix_t), pointer :: Hess
 
     integer :: info, ind(15)
+    character(len=LOG_SIZE) :: log_buf
 
     real(kind=rp) :: minimal_epsilon
+
+    ! Bracket of the dual root (m = 1 only), see MMA_dip_safeguard
+    real(kind=rp) :: lambda_lo, lambda_hi, lambda_trial
+    logical :: has_upper, bisect_now
+
+    ! Epsilon levels that end at max_iter unconverged
+    integer :: n_unconverged
+    real(kind=rp) :: last_residual, last_lambda
 
     call this%scratch%request(y, ind(1), this%m, .false.)
     call this%scratch%request(lambda, ind(2), this%m, .false.)
@@ -852,6 +888,9 @@ contains
     ! page 15 of "https://people.kth.se/~krille/mmagcmma.pdf"
 
     epsi = 1.0_rp !100
+    n_unconverged = 0
+    last_residual = 0.0_rp
+    last_lambda = 0.0_rp
     ! The design is kept if no iteration is performed, as in the Cpp code
     call device_copy(x%x_d, designx_d, this%n)
     call device_cfill(y%x_d, 1.0_rp, this%m)
@@ -875,7 +914,7 @@ contains
     residumax = 1.0_rp
 
     ! ------------------------------------------------------------------------ !
-    ! The main loop of the dual-primal interior point method.
+    ! The main loop of the dual interior point method.
 
     outer: do while (epsi .gt. minimal_epsilon)
        ! Compute x(λ), y(λ), z(λ) for the current λ. The residual is carried
@@ -917,6 +956,11 @@ contains
          call device_mma_dipsolvesub1(x%x_d, pjlambda%x_d, qjlambda%x_d, &
               low%x_d, upp%x_d, alpha%x_d, beta%x_d, this%n)
 
+         ! Reset the bracket on every epsilon level
+         lambda_lo = 0.0_rp
+         lambda_hi = huge(1.0_rp)
+         has_upper = .false.
+
          ! ------------------------------------------------------------------- !
          ! Internal loop, the residual of the previous epsilon level is used
          ! for the first check, following the Cpp code by Niels.
@@ -951,6 +995,20 @@ contains
             call device_invcol2(dummy_m%x_d, lambda%x_d, this%m)
             call device_add2(gradlambda%x_d, dummy_m%x_d, this%m)
             call device_cmult(gradlambda%x_d, -1.0_rp, this%m)
+
+            ! Tighten the bracket of the root (m = 1), gradlambda = -G(λ)
+            if (this%bisection) then
+               call device_memcpy(gradlambda%x, gradlambda%x_d, this%m, &
+                    DEVICE_TO_HOST, sync = .false.)
+               call device_memcpy(lambda%x, lambda%x_d, this%m, &
+                    DEVICE_TO_HOST, sync = .true.)
+               if (gradlambda%x(1) .lt. 0.0_rp) then
+                  lambda_lo = max(lambda_lo, lambda%x(1))
+               else
+                  lambda_hi = min(lambda_hi, lambda%x(1))
+                  has_upper = .true.
+               end if
+            end if
 
             ! Computing the Hessian as in equation (13) in
             !! https://doi.org/10.1007/s00158-012-0869-2
@@ -996,8 +1054,9 @@ contains
             call device_solve_linear_system(Hess%x_d, gradlambda%x_d, &
                  this%m, info)
             if (info .ne. 0) then
-               call neko_error("Linear solver failed on the device in  " // &
-                    "mma_subsolve_dip")
+               write(log_buf, '(A,I0)') "Linear solver failed on the " // &
+                    "device in mma_subsolve_dip, info = ", info
+               call neko_error(trim(log_buf))
             end if
 
             call device_copy(dlambda%x_d, gradlambda%x_d, this%m)
@@ -1018,8 +1077,50 @@ contains
                  this%m)])
             steg = 1.0_rp / steg
 
-            call device_add2s2(lambda%x_d, dlambda%x_d, steg, this%m)
-            call device_add2s2(mu%x_d, dmu%x_d, steg, this%m)
+            ! Safeguarded step in λ (m = 1), see MMA_dip_safeguard
+            bisect_now = .false.
+            if (this%bisection) then
+               call device_memcpy(dlambda%x, dlambda%x_d, this%m, &
+                    DEVICE_TO_HOST, sync = .true.)
+               lambda_trial = lambda%x(1) + steg * dlambda%x(1)
+               if (2 * iter .gt. this%max_iter) then
+                  ! Past half of max_iter: bisect the bracket
+                  bisect_now = .true.
+                  if (.not. has_upper) then
+                     lambda_trial = 2.0_rp * lambda_lo
+                  else if (lambda_lo .gt. 0.0_rp) then
+                     lambda_trial = sqrt(lambda_lo) * sqrt(lambda_hi)
+                  else
+                     lambda_trial = 0.5_rp * lambda_hi
+                  end if
+               else if (has_upper .and. lambda_lo .lt. lambda_hi .and. &
+                    (lambda_trial .lt. lambda%x(1) .or. &
+                    lambda_trial .gt. lambda%x(1))) then
+                  ! Exact test on purpose (.lt./.gt. avoids -Wcompare-reals)
+                  if (.not. (lambda_trial .gt. lambda_lo .and. &
+                       lambda_trial .lt. lambda_hi)) then
+                     lambda_trial = 0.5_rp * (lambda_lo + lambda_hi)
+                     steg = (lambda_trial - lambda%x(1)) / dlambda%x(1)
+                     ! Guard: keep μ positive
+                     call device_memcpy(dmu%x, dmu%x_d, this%m, &
+                          DEVICE_TO_HOST, sync = .false.)
+                     call device_memcpy(mu%x, mu%x_d, this%m, &
+                          DEVICE_TO_HOST, sync = .true.)
+                     if (mu%x(1) + steg * dmu%x(1) .le. 0.0_rp) then
+                        call device_cfill(dmu%x_d, 0.0_rp, this%m)
+                     end if
+                  end if
+               end if
+            end if
+
+            if (bisect_now) then
+               ! Bisection: μ on the central path
+               call device_cfill(lambda%x_d, lambda_trial, this%m)
+               call device_cfill(mu%x_d, epsi / lambda_trial, this%m)
+            else
+               call device_add2s2(lambda%x_d, dlambda%x_d, steg, this%m)
+               call device_add2s2(mu%x_d, dmu%x_d, steg, this%m)
+            end if
 
             ! minimize(L_x, L_y, L_z) and compute x(λ), y(λ), z(λ) for
             ! the updated values of λ
@@ -1082,8 +1183,26 @@ contains
                  mpi_real_precision, MPI_MAX, neko_comm, ierr)
          end do
        end associate
+
+       ! Count the level if unconverged (a NaN residual included)
+       if (.not. (residumax .le. 0.9_rp * epsi)) then
+          n_unconverged = n_unconverged + 1
+          last_residual = residumax
+          call device_memcpy(lambda%x, lambda%x_d, this%m, &
+               DEVICE_TO_HOST, sync = .true.)
+          last_lambda = maxval(lambda%x)
+       end if
+
        epsi = 0.1_rp * epsi
     end do outer
+
+    if (n_unconverged .gt. 0) then
+       ! Warn once per subsolve (log buffer: 79 characters)
+       write(log_buf, '(A,I0,A,ES10.2E3,A,ES12.4E3)') 'MMA dip: ', &
+            n_unconverged, ' eps levels at max_iter, res ', last_residual, &
+            ', max lambda ', last_lambda
+       call neko_log%warning(trim(log_buf))
+    end if
 
     ! Save the new designx
     call device_copy(this%xold2%x_d, this%xold1%x_d, this%n)
@@ -1097,6 +1216,9 @@ contains
     call device_copy(this%mu%x_d, mu%x_d, this%m)
 
     call this%scratch%relinquish(ind)
+
+    nullify(y, lambda, mu, relambda, remu, dlambda, dmu, gradlambda, &
+         dummy_m, x, pjlambda, qjlambda, Ljjxinv, hijx, Hess)
   end subroutine mma_subsolve_dip_device
 
 end submodule mma_device
