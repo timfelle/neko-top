@@ -172,6 +172,8 @@ contains
     type(field_t), pointer :: work
     integer :: temp_indices(1)
 
+    call this%free()
+
     ! Initialize the base class
     call this%init_base(name, design%size(), mask_name)
 
@@ -217,11 +219,18 @@ contains
        call mask_exterior_const(this%sensitivity, this%mask, 0.0_rp)
     end if
 
+    nullify(work)
+
   end subroutine volume_constraint_init_from_components
 
   !> Destructor.
+  !! @param this the constraint.
   subroutine volume_constraint_free(this)
     class(volume_constraint_t), intent(inout) :: this
+
+    call this%mapping%free()
+    this%if_mapping = .false.
+    nullify(this%c_Xh)
 
     call this%free_base()
   end subroutine volume_constraint_free
@@ -252,14 +261,12 @@ contains
     class(design_t), intent(in) :: design
     !> Sensitivity field
     type(field_t), pointer :: unmapped, mapped
-    integer :: temp_indices(2)
+    integer :: idx(2)
 
     if (this%if_mapping) then
        ! Recompute and map backward
-       call neko_scratch_registry%request(unmapped, temp_indices(1), &
-            .false.)
-       call neko_scratch_registry%request(mapped, temp_indices(2), &
-            .false.)
+       call neko_scratch_registry%request(unmapped, idx(1), .false.)
+       call neko_scratch_registry%request(mapped, idx(2), .false.)
        call field_cfill(unmapped, -1.0_rp / this%volume_domain)
        if (this%is_max) then
           call field_cmult(unmapped, -1.0_rp)
@@ -270,9 +277,12 @@ contains
        end if
        ! map backwards
        call this%mapping%apply_backward(mapped, unmapped)
+       if (this%has_mask) then
+          call mask_exterior_const(mapped, this%mask, 0.0_rp)
+       end if
        call field_to_vector(this%sensitivity, mapped)
 
-       call neko_scratch_registry%relinquish(temp_indices)
+       call neko_scratch_registry%relinquish(idx)
 
     else
        ! Sensitivity is just a constant so it should not be updated
@@ -374,13 +384,13 @@ contains
   subroutine volume_constraint_get_log_headers(this, headers)
     class(volume_constraint_t), intent(in) :: this
     character(len=*), intent(out) :: headers(:)
-    character(len=64) :: prefix
+    character(len=:), allocatable :: prefix
 
     if (size(headers) .lt. 1) return
-    prefix = trim(this%name)
+    prefix = this%get_name()
     headers(1) = prefix
     if (size(headers) .lt. 2) return
-    headers(2) = trim(prefix) // '.volume'
+    headers(2) = prefix // '.volume'
 
   end subroutine volume_constraint_get_log_headers
 
