@@ -163,6 +163,7 @@ contains
     call fields%assign(3, f_z)
 
     call this%init_base(fields, coef, start_time, end_time)
+    call fields%free()
 
     ! point everything in the correct places
     this%u => u
@@ -283,6 +284,8 @@ contains
     end if
 
     call neko_scratch_registry%relinquish_field(temp_indices)
+
+    nullify(fu, fv, fw, work, accumulate, fld_GL, chi_GL)
 
   end subroutine simple_brinkman_source_term_compute
 

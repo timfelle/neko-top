@@ -18,6 +18,7 @@
         "fluid": {
             "scheme": "pnpn",
             "Re": 2000.0,
+            "strict_convergence": true,
             "initial_condition": {
                 "type": "uniform",
                 "value": [ 1.0, 0.0, 0.0 ]
@@ -58,6 +59,8 @@
             "source_terms": [
                 {
                     "type": "brinkman",
+                    "limits": [ 0.0, 1500.0 ],
+                    "penalty": 1.0,
                     "objects": [
                         {
                             "type": "point_zone",
@@ -67,16 +70,13 @@
                             "type": "point_zone",
                             "name": "ball"
                         }
-                    ],
-                    "brinkman": {
-                        "limits": [ 0.0, 1500.0 ],
-                        "penalty": 1.0
-                    }
+                    ]
                 }
             ]
         },
         "scalar": {
             "enabled": true,
+            "strict_convergence": true,
             "solver": {
                 "type": "cg",
                 "preconditioner": {
