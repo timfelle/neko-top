@@ -33,8 +33,7 @@
 module example_problem_mma
   use num_types, only: rp
 
-  use objective, only: objective_t
-  use constraint, only: constraint_t
+  use objective, only: objective_t, objective_allocate, register_objective
 
   use design, only: design_t
   use json_module, only: json_file
@@ -44,10 +43,12 @@ module example_problem_mma
   use neko_config, only: NEKO_BCKND_DEVICE
   use vector_math, only: vector_sub2, vector_col2, vector_glsum, vector_cmult
 
-  use vector_scratch_registry, only: neko_vector_scratch_registry
+  use scratch_registry, only: neko_scratch_registry
 
   implicit none
   private
+
+  public :: example_problem_mma_register_types
 
   type, public, extends(objective_t) :: mma_obj
 
@@ -70,6 +71,25 @@ module example_problem_mma
   end type mma_obj
 
 contains
+
+  ! ========================================================================== !
+  ! Registration of the objective with the objective factory
+
+  !> Register the objective, so that the case file can list it under
+  !! `optimization.objectives`. Call it before the problem is initialised.
+  subroutine example_problem_mma_register_types()
+    procedure(objective_allocate), pointer :: allocator
+
+    allocator => mma_obj_allocate
+    call register_objective("mma_obj", allocator)
+  end subroutine example_problem_mma_register_types
+
+  !> Allocate an objective as an `mma_obj`.
+  !! @param object The objective to allocate.
+  subroutine mma_obj_allocate(object)
+    class(objective_t), allocatable, intent(inout) :: object
+    allocate(mma_obj::object)
+  end subroutine mma_obj_allocate
 
   ! ========================================================================== !
   ! Methods for the Objective Function
@@ -106,10 +126,10 @@ contains
     type(vector_t), pointer :: x_coordinate
     integer :: ind(2)
 
-    call neko_vector_scratch_registry%request_vector(design%size(), &
-         x_coordinate, ind(1))
-    call neko_vector_scratch_registry%request_vector(design%size(), &
-         difference, ind(2))
+    call neko_scratch_registry%request(x_coordinate, ind(1), design%size(), &
+         .false.)
+    call neko_scratch_registry%request(difference, ind(2), design%size(), &
+         .false.)
 
     call design%get_x(x_coordinate)
     call design%get_values(difference)
@@ -120,7 +140,7 @@ contains
     this%value = vector_glsum(difference, design%size()) / &
          real(design%size_global(), kind=rp)
 
-    call neko_vector_scratch_registry%relinquish_vector(ind)
+    call neko_scratch_registry%relinquish_vector(ind)
   end subroutine mma_obj_update_value
 
   subroutine mma_obj_update_sensitivity(this, design)
@@ -131,10 +151,10 @@ contains
     type(vector_t), pointer :: x_coordinate
     integer :: ind(2)
 
-    call neko_vector_scratch_registry%request_vector(design%size(), &
-         x_coordinate, ind(1))
-    call neko_vector_scratch_registry%request_vector(design%size(), &
-         difference, ind(2))
+    call neko_scratch_registry%request(x_coordinate, ind(1), design%size(), &
+         .false.)
+    call neko_scratch_registry%request(difference, ind(2), design%size(), &
+         .false.)
 
     call design%get_x(x_coordinate)
     call design%get_values(difference)
@@ -144,7 +164,7 @@ contains
          real(design%size_global(), kind=rp), design%size())
     this%sensitivity = difference
 
-    call neko_vector_scratch_registry%relinquish_vector(ind)
+    call neko_scratch_registry%relinquish_vector(ind)
   end subroutine mma_obj_update_sensitivity
 
 end module example_problem_mma

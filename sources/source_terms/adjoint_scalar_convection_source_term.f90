@@ -1,34 +1,36 @@
-! Copyright (c) 2023, The Neko Authors
-! All rights reserved.
-!
-! Redistribution and use in source and binary forms, with or without
-! modification, are permitted provided that the following conditions
-! are met:
-!
-!   * Redistributions of source code must retain the above copyright
-!     notice, this list of conditions and the following disclaimer.
-!
-!   * Redistributions in binary form must reproduce the above
-!     copyright notice, this list of conditions and the following
-!     disclaimer in the documentation and/or other materials provided
-!     with the distribution.
-!
-!   * Neither the name of the authors nor the names of its
-!     contributors may be used to endorse or promote products derived
-!     from this software without specific prior written permission.
-!
-! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
-! "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
-! LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
-! FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
-! COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
-! INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
-! BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
-! LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
-! CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
-! LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
-! ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
-! POSSIBILITY OF SUCH DAMAGE.
+!> @file adjoint_scalar_convection_source_term.f90
+!! @copyright
+!! Copyright (c) 2025-2026, The Neko-TOP Authors
+!! All rights reserved.
+!!
+!! Redistribution and use in source and binary forms, with or without
+!! modification, are permitted provided that the following conditions
+!! are met:
+!!
+!!   * Redistributions of source code must retain the above copyright
+!!     notice, this list of conditions and the following disclaimer.
+!!
+!!   * Redistributions in binary form must reproduce the above
+!!     copyright notice, this list of conditions and the following
+!!     disclaimer in the documentation and/or other materials provided
+!!     with the distribution.
+!!
+!!   * Neither the name of the authors nor the names of its
+!!     contributors may be used to endorse or promote products derived
+!!     from this software without specific prior written permission.
+!!
+!! THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+!! "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+!! LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS
+!! FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE
+!! COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT,
+!! INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+!! BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+!! LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+!! CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+!! LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN
+!! ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+!! POSSIBILITY OF SUCH DAMAGE.
 !
 !> Implements the `adjoint_scalar_convection_source_term` type.
 ! this is a such a dumb name
@@ -36,7 +38,6 @@ module adjoint_scalar_convection_source_term
   use num_types, only: rp
   use field_list, only: field_list_t
   use field, only: field_t
-  use scratch_registry, only: neko_scratch_registry
   use json_module, only: json_file
   use time_state, only: time_state_t
   use source_term, only: source_term_t
@@ -46,12 +47,14 @@ module adjoint_scalar_convection_source_term
   use field_math, only: field_subcol3, field_sub2, field_col3
   use operators, only: grad, dudxyz
   use utils, only: neko_error
-  use scratch_registry, only: scratch_registry_t, neko_scratch_registry
+  use gather_scatter, only: GS_OP_ADD
+  use scratch_registry, only: neko_scratch_registry, scratch_registry_t
   use neko_config, only: NEKO_BCKND_DEVICE
-  use math, only: col2, invcol2
-  use device_math, only: device_col2, device_invcol2
+  use math, only: col2
+  use device_math, only: device_col2
   implicit none
   private
+  public :: adjoint_scalar_convection_source_term_allocate
 
   ! I don't know how to name this term, but when you have a passive
   ! scalar you get an extra term in the adjoint velocity equation, which comes
@@ -83,7 +86,7 @@ module adjoint_scalar_convection_source_term
      type(scratch_registry_t), pointer :: scratch_GL
 
    contains
-     !> The common constructor using a JSON object.
+     !> The constructor from JSON, which stops with an error.
      procedure, pass(this) :: init => &
           adjoint_scalar_convection_source_term_init_from_json
      !> The constructor from type components.
@@ -97,7 +100,15 @@ module adjoint_scalar_convection_source_term
   end type adjoint_scalar_convection_source_term_t
 
 contains
-  !> The common constructor using a JSON object.
+
+  !> Allocator for the adjoint scalar convection source term.
+  subroutine adjoint_scalar_convection_source_term_allocate(obj)
+    class(source_term_t), allocatable, intent(inout) :: obj
+    allocate(adjoint_scalar_convection_source_term_t::obj)
+  end subroutine adjoint_scalar_convection_source_term_allocate
+
+  !> The constructor from JSON, which stops with an error: the adjoint case
+  !! adds the term itself, from components, when case.adjoint_scalar is set.
   !! @param this The object.
   !! @param json The JSON object for the source.
   !! @param fields A list of fields for adding the source values.
@@ -111,13 +122,9 @@ contains
     type(coef_t), intent(in), target :: coef
     character(len=*), intent(in) :: variable_name
 
-    ! this is a bit weird... because I don't think this should come from the
-    ! JSON.
-    ! Maybe we should think of all these source terms as only "appendable"
-    !
-    ! Because we'll never have the whole case here, so we'll never be able
-    ! init from components anyway...
-
+    call neko_error("The adjoint_scalar_convection source term cannot be " // &
+         "built from JSON; the adjoint case adds it when " // &
+         "case.adjoint_scalar is set.")
 
   end subroutine adjoint_scalar_convection_source_term_init_from_json
 
@@ -161,6 +168,7 @@ contains
     call fields%assign(3, f_z)
 
     call this%init_base(fields, coef, start_time, end_time)
+    call fields%free()
 
     ! point everything in the correct places
     this%s_adj => s_adj
@@ -205,10 +213,10 @@ contains
     integer :: n_GL, nel
 
 
-    call neko_scratch_registry%request_field(dsdx, temp_indices(1))
-    call neko_scratch_registry%request_field(dsdy, temp_indices(2))
-    call neko_scratch_registry%request_field(dsdz, temp_indices(3))
-    call neko_scratch_registry%request_field(work, temp_indices(4))
+    call neko_scratch_registry%request_field(dsdx, temp_indices(1), .false.)
+    call neko_scratch_registry%request_field(dsdy, temp_indices(2), .false.)
+    call neko_scratch_registry%request_field(dsdz, temp_indices(3), .false.)
+    call neko_scratch_registry%request_field(work, temp_indices(4), .false.)
 
     fu => this%fields%get(1)
     fv => this%fields%get(2)
@@ -218,10 +226,10 @@ contains
     if (this%dealias) then
        nel = this%coef%msh%nelv
        n_GL = nel * this%Xh_GL%lxyz
-       call this%scratch_GL%request_field(accumulate, temp_indices_GL(1))
-       call this%scratch_GL%request_field(fld_GL, temp_indices_GL(2))
-       call this%scratch_GL%request_field(s_GL, temp_indices_GL(3))
-       call this%scratch_GL%request_field(s_adj_GL, temp_indices_GL(4))
+       call this%scratch_GL%request_field(accumulate, temp_indices_GL(1), .false.)
+       call this%scratch_GL%request_field(fld_GL, temp_indices_GL(2), .false.)
+       call this%scratch_GL%request_field(s_GL, temp_indices_GL(3), .false.)
+       call this%scratch_GL%request_field(s_adj_GL, temp_indices_GL(4), .false.)
 
        call this%GLL_to_GL%map(s_GL%x, this%s%x, nel, this%Xh_GL)
        call this%GLL_to_GL%map(s_adj_GL%x, this%s_adj%x, nel, this%Xh_GL)
@@ -234,11 +242,16 @@ contains
        if (NEKO_BCKND_DEVICE .eq. 1) then
           call device_col2(accumulate%x_d, this%c_Xh_GL%B_d, n_GL)
           call this%GLL_to_GL%map(work%x, accumulate%x, nel, this%Xh_GLL)
-          call device_invcol2(work%x_d, this%coef%B_d, work%size())
+          ! Sum contributions from adjoining elements at shared dofs before
+          ! normalizing.
+          call this%coef%gs_h%op(work, GS_OP_ADD)
+          call device_col2(work%x_d, this%coef%Binv_d, work%size())
        else
           call col2(accumulate%x, this%c_Xh_GL%B, n_GL)
           call this%GLL_to_GL%map(work%x, accumulate%x, nel, this%Xh_GLL)
-          call invcol2(work%x, this%coef%B, work%size())
+          ! See comment in the device branch above.
+          call this%coef%gs_h%op(work, GS_OP_ADD)
+          call col2(work%x, this%coef%Binv, work%size())
        end if
        call field_sub2(fu, work)
 
@@ -250,11 +263,16 @@ contains
        if (NEKO_BCKND_DEVICE .eq. 1) then
           call device_col2(accumulate%x_d, this%c_Xh_GL%B_d, n_GL)
           call this%GLL_to_GL%map(work%x, accumulate%x, nel, this%Xh_GLL)
-          call device_invcol2(work%x_d, this%coef%B_d, work%size())
+          ! Sum contributions from adjoining elements at shared dofs before
+          ! normalizing.
+          call this%coef%gs_h%op(work, GS_OP_ADD)
+          call device_col2(work%x_d, this%coef%Binv_d, work%size())
        else
           call col2(accumulate%x, this%c_Xh_GL%B, n_GL)
           call this%GLL_to_GL%map(work%x, accumulate%x, nel, this%Xh_GLL)
-          call invcol2(work%x, this%coef%B, work%size())
+          ! See comment in the device branch above.
+          call this%coef%gs_h%op(work, GS_OP_ADD)
+          call col2(work%x, this%coef%Binv, work%size())
        end if
        call field_sub2(fv, work)
 
@@ -266,11 +284,16 @@ contains
        if (NEKO_BCKND_DEVICE .eq. 1) then
           call device_col2(accumulate%x_d, this%c_Xh_GL%B_d, n_GL)
           call this%GLL_to_GL%map(work%x, accumulate%x, nel, this%Xh_GLL)
-          call device_invcol2(work%x_d, this%coef%B_d, work%size())
+          ! Sum contributions from adjoining elements at shared dofs before
+          ! normalizing.
+          call this%coef%gs_h%op(work, GS_OP_ADD)
+          call device_col2(work%x_d, this%coef%Binv_d, work%size())
        else
           call col2(accumulate%x, this%c_Xh_GL%B, n_GL)
           call this%GLL_to_GL%map(work%x, accumulate%x, nel, this%Xh_GLL)
-          call invcol2(work%x, this%coef%B, work%size())
+          ! See comment in the device branch above.
+          call this%coef%gs_h%op(work, GS_OP_ADD)
+          call col2(work%x, this%coef%Binv, work%size())
        end if
        call field_sub2(fw, work)
 
@@ -285,6 +308,9 @@ contains
 
     ! free the scratch
     call neko_scratch_registry%relinquish_field(temp_indices)
+
+    nullify(fu, fv, fw, dsdx, dsdy, dsdz, work, accumulate, fld_GL, s_GL, &
+         s_adj_GL)
   end subroutine adjoint_scalar_convection_source_term_compute
 
 end module adjoint_scalar_convection_source_term
