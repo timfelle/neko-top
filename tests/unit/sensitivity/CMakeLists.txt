@@ -204,6 +204,7 @@ set_tests_properties(${case_name}_sensitivity
 set(case_name "adjoint_joblimit_variable_dt")
 add_executable(adjoint_joblimit_tester_bin EXCLUDE_FROM_ALL
     ${CMAKE_CURRENT_SOURCE_DIR}/adjoint_joblimit_tester.f90
+    ${SHARED_TEST_SOURCES}/solver_tolerance_floor.f90
 )
 target_link_libraries(adjoint_joblimit_tester_bin
     PRIVATE Neko-TOP::neko-top
@@ -536,6 +537,7 @@ add_dependencies(Unit sensitivity_test_prepare)
 # unsteady_brinkman_dissipation.case, which the loop above copies here.
 add_pfunit_ctest(unsteady_restart_sensitivity
     TEST_SOURCES unsteady_restart.pf
+    OTHER_SOURCES ${SHARED_TEST_SOURCES}/solver_tolerance_floor.f90
     WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
     LINK_LIBRARIES Neko-TOP::neko-top
     MAX_PES 1

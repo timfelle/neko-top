@@ -29,6 +29,7 @@ add_executable(reg_problem_tester_sensitivity_bin
     ${SHARED_TEST_SOURCES}/fd_criterion.f90
     ${SHARED_TEST_SOURCES}/fd_directions.f90
     ${SHARED_TEST_SOURCES}/sensitivity.f90
+    ${SHARED_TEST_SOURCES}/solver_tolerance_floor.f90
 )
 target_link_libraries(reg_problem_tester_sensitivity_bin
     PRIVATE Neko-TOP::neko-top

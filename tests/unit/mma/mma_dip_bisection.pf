@@ -67,7 +67,7 @@ module mma_dip_bisection
   !! to the common design value is 1 for this problem, so the design is
   !! within a few 1e-9 of the exact one, and a few 1e-10 were observed. The
   !! unsafeguarded iteration puts the design on a move bound, 0.2 away.
-  real(kind=rp), parameter :: tol = 1.0e-8_rp
+  real(kind=rp), parameter :: tol = max(1.0e-8_rp, 2.0_rp * epsilon(1.0_rp) * (x0 + asyinit * 2.0_rp * move_limit))
   !> Marker of the subsolver warning in the log file.
   character(len=*), parameter :: marker = 'MMA dip: '
   !> Number of errors raised since the last reset.

@@ -58,7 +58,7 @@ module sensitivity
   use simulation_m, only: simulation_t
   use design, only: design_t
   use utils, only: neko_error
-  use num_types, only: rp, i8
+  use num_types, only: rp, i8, dp
   use math, only: NEKO_EPS, glsum, glmin, glmax, glimax, glamax, glsc2
   use vector, only: vector_t
   use neko_config, only: NEKO_BCKND_DEVICE
@@ -161,6 +161,24 @@ module sensitivity
   !! whatever the strict criterion says.
   real(kind=rp), parameter :: fd_sensitivity_floor = 1e-10_rp
 
+  !> PILOT (B): true below double precision. Every precision-dependent
+  !! branch of the check tests this compile-time constant, so that a double
+  !! precision build compiles none of them in effect.
+  logical, parameter :: fd_reduced_precision = &
+       epsilon(1.0_rp) .gt. epsilon(1.0_dp)
+  !> PILOT (B): noise constant of the reduced-precision bound.
+  real(kind=rp), parameter :: fd_sp_noise_constant = 5.0_rp
+  !> PILOT (B): reduced-precision ladders, used when a list reaches below
+  !! the step floor (global: eps**(1/3); local: 4 eps**(1/3)).
+  real(kind=rp), parameter :: fd_sp_global_steps(3) = &
+       [1.0e-1_rp, 2.0e-2_rp, 5.0e-3_rp]
+  real(kind=rp), parameter :: fd_sp_local_steps(3) = &
+       [5.0e-1_rp, 1.0e-1_rp, 2.0e-2_rp]
+  real(kind=rp), parameter :: fd_sp_global_strict_steps(5) = &
+       [1.0e-1_rp, 5.0e-2_rp, 2.0e-2_rp, 1.0e-2_rp, 5.0e-3_rp]
+  real(kind=rp), parameter :: fd_sp_local_strict_steps(5) = &
+       [5.0e-1_rp, 2.0e-1_rp, 1.0e-1_rp, 5.0e-2_rp, 2.0e-2_rp]
+
 contains
 
   !> Read the settings of a finite-difference check.
@@ -204,6 +222,17 @@ contains
     call fd_read_steps(params, 'optimization.fd_test_global_perturbations', &
          'NEKO_TOP_FD_GLOBAL_PERTURBATIONS', &
          fd_default_global_perturbations, this%global_steps)
+
+    if (fd_reduced_precision) then
+       call fd_sp_floor_steps(this%local_steps, 'NEKO_TOP_FD_PERTURBATIONS', &
+            4.0_rp * epsilon(1.0_rp)**(1.0_rp / 3.0_rp), &
+            fd_sp_local_steps, fd_sp_local_strict_steps, this%strict%enabled, &
+            'local')
+       call fd_sp_floor_steps(this%global_steps, &
+            'NEKO_TOP_FD_GLOBAL_PERTURBATIONS', &
+            epsilon(1.0_rp)**(1.0_rp / 3.0_rp), fd_sp_global_steps, &
+            fd_sp_global_strict_steps, this%strict%enabled, 'global')
+    end if
 
     call fd_read_directions(params, this%use_direction)
 
@@ -748,13 +777,15 @@ contains
   !! @param a The side times the assembled sensitivity.
   !! @param n Number of local design copies.
   !! @param s_max Largest \f$|s_j|\f$, updated.
-  subroutine fd_apply_injection(dirs, settings, sensitivities, a, n, s_max)
+  subroutine fd_apply_injection(dirs, settings, sensitivities, a, n, s_max, &
+       f0)
     type(fd_direction_t), intent(inout) :: dirs(:)
     type(fd_settings_t), intent(in) :: settings
     type(vector_t), intent(inout) :: sensitivities
     real(kind=rp), intent(in) :: a(:)
     integer, intent(in) :: n
     real(kind=rp), intent(inout) :: s_max
+    real(kind=rp), intent(in) :: f0
 
     character(len=*), parameter :: env_name = 'NEKO_TOP_FD_INJECT'
     character(len=32) :: env_value, inject
@@ -773,12 +804,14 @@ contains
     e = 0.0_rp
     select case (trim(inject))
     case ('scale')
-       e = 3.0_rp * settings%tolerance * sensitivities%x(1:n)
+       e = 3.0_rp * fd_injection_tolerance(settings, dirs, f0, &
+            [FD_DIR_GRADIENT, FD_DIR_LOCAL]) * sensitivities%x(1:n)
     case ('local')
        call fd_require_injection_direction(inject, settings, FD_DIR_LOCAL)
        do j = 1, n
           if (abs(dirs(FD_DIR_LOCAL)%d(j)) .gt. 0.0_rp) then
-             e(j) = 3.0_rp * settings%local_tolerance * sensitivities%x(j)
+             e(j) = 3.0_rp * fd_injection_tolerance(settings, dirs, f0, &
+                  [FD_DIR_LOCAL]) * sensitivities%x(j)
           end if
        end do
     case ('orthogonal')
@@ -799,14 +832,14 @@ contains
        call fd_remove_component(u, dirs(FD_DIR_GRADIENT)%d, n)
        call fd_remove_component(e, u, n)
        call fd_size_injection(inject, e, dirs(FD_DIR_VOID), &
-            settings%tolerance, n)
+            fd_injection_tolerance(settings, dirs, f0, [FD_DIR_VOID]), n)
     case ('exterior')
        call fd_require_injection_direction(inject, settings, FD_DIR_VOID)
        do j = 1, n
           if (.not. (abs(a(j)) .gt. 0.0_rp)) e(j) = dirs(FD_DIR_VOID)%d(j)
        end do
        call fd_size_injection(inject, e, dirs(FD_DIR_VOID), &
-            settings%tolerance, n)
+            fd_injection_tolerance(settings, dirs, f0, [FD_DIR_VOID]), n)
     case default
        call neko_error(env_name // '="' // trim(env_value) // '" is not ' // &
             'a known injection; the known ones are "scale", "local", ' // &
@@ -1039,7 +1072,7 @@ contains
             copies%x, design_vector%x, xbar%x, n, s_max, f0, c_g)
     end do
 
-    call fd_apply_injection(dirs, settings, sensitivities, a, n, s_max)
+    call fd_apply_injection(dirs, settings, sensitivities, a, n, s_max, f0)
 
     ! ---- Sweeps --------------------------------------------------------------
     n_max = max(size(settings%local_steps), size(settings%global_steps))
@@ -1094,6 +1127,8 @@ contains
           ! Signed step and difference quotient of the reporting convention.
           errors(ip, k) = ((f - f0) / (dirs(k)%sign * steps(ip, k)) - &
                dirs(k)%sign * dirs(k)%pairing) / dirs(k)%scale
+          call pilot_diag(dirs(k), sensitivities%x, design_vector%x, &
+               design_perturbed%x, n, steps(ip, k), f, f0, errors(ip, k))
           if (pe_rank .eq. 0) then
              write(*, '(A,A8,A,ES12.4,A,ES24.16E3,A,ES24.16E3)') &
                   ' FD row: ', fd_direction_names(k), ' h =', &
@@ -1155,7 +1190,8 @@ contains
             max(NEKO_EPS, fd_sensitivity_floor * s_max)
        call fd_judge_direction(dirs(k), settings, steps(1:n_steps(k), k), &
             errors(1:n_steps(k), k), extrap2(n_steps(k), k), &
-            extrap3(n_steps(k), k), degenerate, file_name, suffix, passed(k))
+            extrap3(n_steps(k), k), degenerate, file_name, suffix, passed(k), &
+            f0)
        if (.not. passed(k)) any_failed = .true.
     end do
 
@@ -1183,6 +1219,148 @@ contains
     deallocate(sigma, a, omega, steps, values, errors, extrap2, extrap3)
 
   end subroutine compute_sensitivity
+
+  !> PILOT (B): bound of one direction. Below double precision,
+  !! max(tol, c A eps |F0| / (h_min N)), with A the noise amplification of
+  !! the extrapolation over the smallest steps; otherwise tol, unchanged.
+  function fd_effective_tolerance(tol, dir, f0, steps) result(t)
+    real(kind=rp), intent(in) :: tol
+    type(fd_direction_t), intent(in) :: dir
+    real(kind=rp), intent(in) :: f0
+    real(kind=rp), intent(in) :: steps(:)
+    real(kind=rp) :: t, a, h1, h2, h3, w1, w2, w3, h
+    integer :: m
+
+    t = tol
+    if (.not. fd_reduced_precision) return
+    m = size(steps)
+    h = steps(m)
+    if (m .ge. 3) then
+       h1 = steps(m - 2); h2 = steps(m - 1); h3 = steps(m)
+       w1 = h2 * h3 / ((h2 - h1) * (h3 - h1))
+       w2 = h1 * h3 / ((h1 - h2) * (h3 - h2))
+       w3 = h1 * h2 / ((h1 - h3) * (h2 - h3))
+       a = abs(w1) * h3 / h1 + abs(w2) * h3 / h2 + abs(w3)
+    else if (m .eq. 2) then
+       h1 = steps(1); h2 = steps(2)
+       a = h1 / (h1 - h2) + h2 / (h1 - h2) * h2 / h1
+    else
+       a = 1.0_rp
+    end if
+    t = max(tol, fd_sp_noise_constant * a * epsilon(1.0_rp) * abs(f0) / &
+         (h * dir%scale))
+    if (pe_rank .eq. 0) then
+       write(*, '(A,A8,A,ES10.3,A,ES10.3,A,ES10.3)') ' FD sp bound: ', &
+            fd_direction_names(dir%id), ' tol =', tol, '  amplification =', &
+            a, '  bound =', t
+    end if
+
+  end function fd_effective_tolerance
+
+  !> PILOT (B): the bound an injection is sized to: the largest effective
+  !! bound of the listed directions that are checked; in double precision
+  !! the historical one.
+  function fd_injection_tolerance(settings, dirs, f0, ids) result(t)
+    type(fd_settings_t), intent(in) :: settings
+    type(fd_direction_t), intent(in) :: dirs(:)
+    real(kind=rp), intent(in) :: f0
+    integer, intent(in) :: ids(:)
+    real(kind=rp) :: t, base
+    integer :: i, k
+
+    if (size(ids) .eq. 1 .and. ids(1) .eq. FD_DIR_LOCAL) then
+       t = settings%local_tolerance
+    else
+       t = settings%tolerance
+    end if
+    if (.not. fd_reduced_precision) return
+    base = t
+    do i = 1, size(ids)
+       k = ids(i)
+       if (.not. settings%use_direction(k)) cycle
+       if (k .eq. FD_DIR_LOCAL) then
+          t = max(t, fd_effective_tolerance(settings%local_tolerance, &
+               dirs(k), f0, settings%local_steps))
+       else
+          t = max(t, fd_effective_tolerance(base, dirs(k), f0, &
+               settings%global_steps))
+       end if
+    end do
+
+  end function fd_injection_tolerance
+
+  !> PILOT (B): below double precision, replace a list whose smallest step
+  !! is below the floor by the reduced-precision ladder, unless the list came
+  !! from the environment.
+  subroutine fd_sp_floor_steps(steps, env_name, h_floor, plain, strict_list, &
+       strict, name)
+    real(kind=rp), allocatable, intent(inout) :: steps(:)
+    character(len=*), intent(in) :: env_name, name
+    real(kind=rp), intent(in) :: h_floor, plain(:), strict_list(:)
+    logical, intent(in) :: strict
+    character(len=16) :: env
+    integer :: st
+
+    call get_environment_variable(env_name, env, status = st)
+    if (st .eq. 0 .and. len_trim(env) .gt. 0) return
+    if (minval(steps) .ge. h_floor) return
+    deallocate(steps)
+    if (strict) then
+       allocate(steps(size(strict_list)))
+       steps = strict_list
+    else
+       allocate(steps(size(plain)))
+       steps = plain
+    end if
+    if (pe_rank .eq. 0) then
+       write(*, '(A,A,A,ES10.3,A,*(ES10.3))') ' FD sp ladder: ', name, &
+            ' floor', h_floor, ', steps', steps
+    end if
+
+  end subroutine fd_sp_floor_steps
+
+  !> PILOT ONLY (slice 8): realised-step diagnostics and, below double
+  !! precision with NEKO_TOP_FD_PILOT_REALISED=1, pairing with the realised
+  !! step. Collective.
+  subroutine pilot_diag(dir, s, x, xp, n, step, f, f0, err)
+    type(fd_direction_t), intent(in) :: dir
+    real(kind=rp), intent(in) :: s(:), x(:), xp(:)
+    integer, intent(in) :: n
+    real(kind=rp), intent(in) :: step, f, f0
+    real(kind=rp), intent(inout) :: err
+    real(kind=rp), allocatable :: r(:)
+    real(kind=rp) :: d_real, rel, err_real, nrm_r, nrm_d
+    character(len=8) :: env
+    integer :: st
+    logical :: diag, use_real
+
+    call get_environment_variable('NEKO_TOP_FD_PILOT_DIAG', env, status = st)
+    diag = st .eq. 0 .and. env(1:1) .eq. '1'
+    call get_environment_variable('NEKO_TOP_FD_PILOT_REALISED', env, &
+         status = st)
+    use_real = st .eq. 0 .and. env(1:1) .eq. '1' .and. &
+         epsilon(1.0_rp) .gt. epsilon(1.0_dp)
+    if (.not. (diag .or. use_real)) return
+
+    allocate(r(n))
+    r = xp(1:n) - x(1:n)
+    d_real = glsc2(s, r, n) / step
+    rel = (d_real - dir%pairing) / dir%scale
+    err_real = ((f - f0) / (dir%sign * step) - dir%sign * d_real) / dir%scale
+    nrm_r = glsc2(r - step * dir%d(1:n), r - step * dir%d(1:n), n)
+    nrm_d = glsc2(step * dir%d(1:n), step * dir%d(1:n), n)
+    deallocate(r)
+    if (diag .and. pe_rank .eq. 0) then
+       write(*, '(A,A8,A,ES12.4,A,ES12.4,A,ES12.4,A,ES12.4,A,ES12.4)') &
+            ' FD pilot: ', fd_direction_names(dir%id), ' h =', &
+            dir%sign * step, ' dF/(eps|F0|) =', &
+            (f - f0) / (epsilon(1.0_rp) * abs(f0)), &
+            ' (Dreal-D)/N =', rel, ' err_real =', err_real, &
+            ' |r-hd|/|hd| =', sqrt(nrm_r / max(nrm_d, tiny(1.0_rp)))
+    end if
+    if (use_real) err = err_real
+
+  end subroutine pilot_diag
 
   !> Weight of `local`: one on every copy of the selected node, zero
   !! elsewhere, and a report of the node.
@@ -1454,7 +1632,8 @@ contains
   !! @param suffix Suffix of the verdict file name.
   !! @param passed True if the direction passed.
   subroutine fd_judge_direction(dir, settings, steps, errors, extrap2, &
-       extrap3, degenerate, file_name, suffix, passed)
+       extrap3, degenerate, file_name, suffix, passed, f0)
+    real(kind=rp), intent(in) :: f0
     type(fd_direction_t), intent(in) :: dir
     type(fd_settings_t), intent(in) :: settings
     real(kind=rp), intent(in) :: steps(:), errors(:)
@@ -1473,6 +1652,7 @@ contains
     name = fd_direction_names(dir%id)
     tol = settings%tolerance
     if (dir%id .eq. FD_DIR_LOCAL) tol = settings%local_tolerance
+    tol = fd_effective_tolerance(tol, dir, f0, steps)
     m = size(steps)
     first_order = errors(m)
 
@@ -1485,7 +1665,10 @@ contains
        ! Negated `.le.`, so that a NaN fails.
        passed = abs(extrap2) .le. tol
        if (m .ge. 3) passed = passed .and. abs(extrap3) .le. tol
-       if (dir%id .eq. FD_DIR_LOCAL) passed = passed .and. held
+       ! PILOT (B): below double precision the first-order error at the
+       ! floored smallest step is truncation, not the historical probe.
+       if (dir%id .eq. FD_DIR_LOCAL .and. (.not. fd_reduced_precision &
+            .or. degenerate)) passed = passed .and. held
        if (pe_rank .eq. 0) then
           write(*, '(A,A8,A,ES12.4,A,ES12.4,A,ES12.4,A,ES10.2)') &
                ' FD verdict: ', name, ' extrapolated', extrap2, &

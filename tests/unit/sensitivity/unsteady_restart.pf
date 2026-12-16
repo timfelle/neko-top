@@ -27,6 +27,7 @@ module unsteady_restart
   use json_module, only: json_file
   use json_utils, only: json_get, json_get_or_default
   use json_utils_ext, only: json_read_file
+  use solver_tolerance_floor, only: solver_tolerance_floor_apply
   use registry, only: neko_registry
   use scratch_registry, only: neko_scratch_registry
   use file, only: file_t
@@ -157,6 +158,7 @@ contains
     logical :: found
 
     parameters = json_read_file(case_file)
+    call solver_tolerance_floor_apply(parameters)
     call json_get(parameters, 'case.time.timestep', dt)
     call json_get_or_default(parameters, 'case.time.start_time', start_time, &
          0.0_dp)

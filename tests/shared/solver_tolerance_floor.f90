@@ -61,6 +61,8 @@ module solver_tolerance_floor
   real(kind=dp), parameter :: steady_factor = 1.0e4_dp
 
   public :: solver_tolerance_floor_apply
+  !> PILOT ONLY: epsilon the floor uses.
+  real(kind=dp), save :: pilot_eps = 0.0_dp
 
 contains
 
@@ -74,8 +76,21 @@ contains
     character(len=:), allocatable :: comp_type
     character(len=64) :: comp_path
 
-    ! Double or higher precision reaches every case value: nothing to raise.
-    if (epsilon(1.0_rp) .le. epsilon(1.0_dp)) return
+    character(len=32) :: env
+    integer :: st
+
+    ! PILOT ONLY: NEKO_TOP_PILOT_FLOOR_EPS=<eps> applies the floor with that
+    ! epsilon in any precision; NEKO_TOP_PILOT_FLOOR_EPS=0 disables it.
+    call get_environment_variable('NEKO_TOP_PILOT_FLOOR_EPS', env, status = st)
+    if (st .eq. 0 .and. len_trim(env) .gt. 0) then
+       read(env, *) pilot_eps
+       if (pilot_eps .le. 0.0_dp) return
+       call neko_log%message('PILOT floor epsilon override: ' // trim(env))
+    else
+       pilot_eps = real(NEKO_EPS, kind=dp)
+       ! Double or higher precision reaches every case value.
+       if (epsilon(1.0_rp) .le. epsilon(1.0_dp)) return
+    end if
 
     strict = .false.
     call params%get('case.fluid.strict_convergence', strict, found)
@@ -126,11 +141,21 @@ contains
     real(kind=dp) :: case_value, floor_value
     logical :: found
     character(len=80) :: log_buf
+    character(len=64) :: keys
+    integer :: kst
+
+    ! PILOT ONLY: NEKO_TOP_PILOT_FLOOR_KEYS restricts the floor to paths
+    ! containing one of its comma-separated tags.
+    call get_environment_variable('NEKO_TOP_PILOT_FLOOR_KEYS', keys, &
+         status = kst)
+    if (kst .eq. 0 .and. len_trim(keys) .gt. 0) then
+       if (.not. pilot_key_selected(trim(keys), path)) return
+    end if
 
     call params%get(path, case_value, found)
     if (.not. found) return
 
-    floor_value = factor * real(NEKO_EPS, kind=dp)
+    floor_value = factor * pilot_eps
     if (case_value .ge. floor_value) return
 
     call params%update(path, floor_value, found)
@@ -140,5 +165,25 @@ contains
     call neko_log%message(log_buf)
 
   end subroutine raise_to_floor
+
+  !> PILOT ONLY: is one comma-separated tag of keys a substring of path.
+  logical function pilot_key_selected(keys, path) result(sel)
+    character(len=*), intent(in) :: keys, path
+    integer :: i0, i1
+    sel = .false.
+    i0 = 1
+    do while (i0 .le. len(keys))
+       i1 = index(keys(i0:), ',')
+       if (i1 .eq. 0) then
+          i1 = len(keys) + 1
+       else
+          i1 = i0 + i1 - 1
+       end if
+       if (i1 .gt. i0) then
+          if (index(path, keys(i0:i1-1)) .gt. 0) sel = .true.
+       end if
+       i0 = i1 + 1
+    end do
+  end function pilot_key_selected
 
 end module solver_tolerance_floor
