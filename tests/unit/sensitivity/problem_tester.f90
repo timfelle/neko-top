@@ -12,6 +12,7 @@ program problem_tester
   use solver_tolerance_floor, only: solver_tolerance_floor_apply
   use utils, only: neko_error
   use neko_top, only: neko_top_register_types
+  use nekotop_logger, only: nekotop_log
   use mask_ops, only: mask_exterior_const
   use device, only: HOST_TO_DEVICE
 
@@ -66,6 +67,7 @@ program problem_tester
   ! Initialize the Neko environment
 
   call neko_init()
+  call nekotop_log%init(env_prefix = "NEKO_TOP")
   call neko_top_register_types()
 
   ! -------------------------------------------------------------------------- !
@@ -216,6 +218,7 @@ program problem_tester
   call nekotop_continuation%free()
 
   ! Finalize the Neko environment
+  call nekotop_log%free()
   call neko_finalize()
 
 end program problem_tester
